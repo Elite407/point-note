@@ -1,0 +1,48 @@
+name: Feature / Pipeline Task
+description: Track a feature, pipeline stage, or sprint milestone with dependencies
+title: "[FEAT] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: week_sprint
+    attributes:
+      label: Week / Sprint
+      options:
+        - Week 1 (5-Stage Core Backend)
+        - Week 2 (Visual Canvas Frontend)
+        - Week 3 (Integration & Prompt Tuning)
+        - Week 4 (Evals, Docker & Showcase)
+    validations:
+      required: true
+  - type: input
+    id: branch_name
+    attributes:
+      label: Target Branch Name
+      placeholder: feat/2-stage1-normalizer
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: Depends On / Blocked By
+      description: Reference blocking issues (e.g., "Depends on #1, #2" or "None")
+      placeholder: "None"
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Scope & Pipeline Stage
+      description: What does this task deliver, and which modules/gates are touched?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria & Verification
+      value: |
+        - [ ] Unit / FastAPI tests added under `backend/tests/`
+        - [ ] `pytest` and `ruff check` pass
+        - [ ] Reviewed by GitHub Copilot on PR before merge
+    validations:
+      required: true

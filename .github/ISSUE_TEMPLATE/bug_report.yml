@@ -1,0 +1,31 @@
+name: Bug Report
+description: Report a bug in the pipeline, UI canvas, or API
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Affected Area
+      options:
+        - Stage 1 (Normalizer / Conversion)
+        - Stage 2 (Segmentation / Ink Gate)
+        - Stage 2.5 (Hi-Res Transcription)
+        - Stage 3 (DAG Planner)
+        - Stage 4/5 (Synthesis / Circle & Ask)
+        - Governance (BYOK / Credits / Quotas)
+        - Frontend Canvas / UI
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened & Steps to Reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true
