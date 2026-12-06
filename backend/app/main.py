@@ -1,14 +1,27 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.db import init_db
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Ensure local storage directories and SQLite schema exist on startup."""
+    settings.ensure_directories()
+    init_db(settings.db_path)
+    yield
+
 
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
     description="Visual Spatial Note Tutor API",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
