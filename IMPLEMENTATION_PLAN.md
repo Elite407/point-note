@@ -14,7 +14,7 @@ This plan takes `d:\Project\idea` to a **complete, provable, portfolio-grade AI 
   * `PyMuPDF` (`fitz`) (PDF $\rightarrow$ 200 DPI PNG pages)
   * `LibreOffice` (headless CLI: `soffice --headless --convert-to pdf`) for `.ppt` / `.pptx` $\rightarrow$ PDF $\rightarrow$ PNG pages
 * **AI / Multimodal Engine:** Google Gemini API (`google-genai` SDK) routed through a unified `LLMGateway` supporting **Platform Managed Key** + **BYOK** (`X-User-Gemini-Key` / encrypted storage)
-* **Governance & Metering:** SQLite (`app.db`, swappable to PostgreSQL) tracking `plans`, `usage_ledger`, and **3-window AI Credit Quotas** (`per-session`, `per-day`, `per-week`)
+* **Governance, Caching & Rate Limiting:** Redis (cache-aside sessions/walkthroughs, SHA-256 dedup, sliding-window rate limits, Singleflight lock, hot credit counters) with automatic in-memory fallback in local dev + SQLite (`app.db`, swappable to PostgreSQL) for durable `plans` and `usage_ledger`
 * **Storage (v1):** Local filesystem (`backend/data/sessions/{session_id}/`) + JSON artifacts (`session.json`, `pipeline_trace.json`)
 
 ### Target Project Structure
@@ -28,8 +28,10 @@ d:\Project\idea\
 │   │   ├── models/
 │   │   │   └── schemas.py               # PageBlock, TeachingBeat, VerifiedStep, Quota, Ask
 │   │   ├── services/
-│   │   │   ├── gateway.py               # KeyProvider (Platform vs BYOK) + token-to-credit ledger
-│   │   │   ├── quota.py                 # QuotaGuard (per-session / daily / weekly + Plan rules)
+│   │   │   ├── cache.py                 # Cache-aside (Redis / in-memory fallback) + SHA-256 dedup + Singleflight lock
+│   │   │   ├── rate_limiter.py          # Sliding-window / token-bucket middleware (Redis + Retry-After)
+│   │   │   ├── gateway.py               # KeyProvider (Platform vs BYOK) + Bulkhead semaphore + circuit breaker
+│   │   │   ├── quota.py                 # QuotaGuard (atomic session / daily / weekly caps + Plan rules)
 │   │   │   ├── normalizer.py            # Stage 1: Convert + dual-res + blur & ink mask
 │   │   │   ├── segmenter.py             # Stage 2: Layout segmentation + uncovered-ink rescan
 │   │   │   ├── transcriber.py           # Stage 2.5: Hi-res crop transcription for tables/math
@@ -84,7 +86,7 @@ d:\Project\idea\
 ### Day 1 — Environment & Repo Setup
 1. Initialize git in `d:\Project\idea` with `.gitignore` (`.env`, `venv/`, `node_modules/`, `backend/data/`).
 2. Create Python venv (`backend/venv`) and install:
-   * `fastapi`, `uvicorn[standard]`, `python-multipart`, `pydantic`, `pydantic-settings`, `cryptography`
+   * `fastapi`, `uvicorn[standard]`, `python-multipart`, `pydantic`, `pydantic-settings`, `cryptography`, `redis`
    * `google-genai`, `pymupdf`, `pillow`, `opencv-python-headless`, `numpy`, `pytest`, `httpx`
 3. Install **LibreOffice** on Windows and verify `soffice --headless --version`.
 4. Set up `backend/.env` (`GEMINI_API_KEY=...`, `BYOK_ENCRYPTION_KEY=...`) and `backend/app/config.py` (blur threshold, min ink coverage `0.85`, default plan credit limits).
@@ -130,15 +132,20 @@ d:\Project\idea\
 
 ### Day 7 — Stage 5 ("Circle & Ask"), QuotaGuard, API Routes & Week 1 Verification
 1. Implement `answer_circle_question` (IoU lookup against Stage 2 `blocks` + DAG neighbors from Stage 3 + high-res crop from `hires.png`).
-2. Implement `quota.py` (`QuotaGuard`): pre-check estimated credits against **per-session**, **daily**, and **weekly** caps (plus Plan rules like max pages/session and allowed tones), and reconcile exact credit deduction post-call.
-3. Wire FastAPI routes in `main.py`:
-   * `POST /api/sessions` (runs Stage 1 $\rightarrow$ 2 $\rightarrow$ 2.5)
+2. Implement `quota.py` (`QuotaGuard`) + `rate_limiter.py`:
+   * Endpoint sliding-window rate limits (`3 uploads/min`, `20 asks/min`) returning `429` + `Retry-After` / `X-RateLimit-Remaining` headers.
+   * Pre-check + atomic reserve across **per-session**, **daily**, and **weekly** caps (plus Plan rules), and reconcile exact credit deduction post-call.
+3. Implement `cache.py` (`CacheBackend` protocol with Redis + in-memory local fallback):
+   * Cache `session` + `(tone, language)` walkthroughs, SHA-256 file hash dedup for Stages 2/2.5, and Singleflight distributed lock (`SET NX EX`) so duplicate clicks never double-charge.
+4. Wire FastAPI routes in `main.py`:
+   * `POST /api/sessions` (returns job/session + runs Stage 1 $\rightarrow$ 2 $\rightarrow$ 2.5 behind `Semaphore` bulkheads)
+   * `GET /api/jobs/{id}/events` (SSE stream for live stage progress)
    * `GET /api/sessions/{id}` & `GET /api/sessions`
    * `POST /api/sessions/{id}/walkthrough?tone=friend&language=english` (caches per tone+language)
    * `POST /api/sessions/{id}/ask` (runs Stage 5)
    * `GET /api/quota` & `POST /api/byok/validate` (tests user Gemini key cleanly without saving unless opted in)
    * `GET /api/sessions/{id}/trace` (returns `pipeline_trace.json` for debugging/inspection)
-4. **Milestone Check:** Write `pytest` tests for `normalizer`, `gates`, `quota` (session/daily/weekly rollups + BYOK bypass), and test on your 2 Dual Simplex handwritten pages + 1 `.pptx` via `/docs`.
+5. **Milestone Check:** Write `pytest` tests for `normalizer`, `gates`, `quota`, `rate_limiter`, `cache` (SHA-256 dedup + Singleflight), and test on your 2 Dual Simplex handwritten pages + 1 `.pptx` via `/docs`.
 
 ---
 
@@ -206,11 +213,12 @@ Test on 2 handwritten math/theory pages, 2 lecture PDFs, and 2 PPTs, tuning each
 2. Wire fast **Stage 4-only re-synthesis**: switching tone or language reuses cached Stages 1–3 (`~1 Credit` or `0 Credits` if already cached!) and updates cards cleanly.
 3. Add `+1.5%` visual display padding around rendered spotlights + 1-time repair retry if Gate 3 or Gate 4 catches a phantom `block_id`.
 
-### Day 20 — Local Persistence, Session History & Credit Ledger Verification
-Persist `session.json` + `pipeline_trace.json` + SQLite `usage_ledger`; verify cached sessions & previously generated tones open for **0 Credits**, and test graceful `402/429` Limit Reached UX (*"Daily managed credits used — switch to BYOK for unlimited study or upgrade to Student Pro"*).
+### Day 20 — Multi-Tier Caching, SHA-256 Dedup & Credit Ledger Verification
+1. Verify **L1 (`Cache-Control: immutable` + `ETag` on page images)**, **L2 (Redis cache-aside for sessions/walkthroughs + SHA-256 duplicate-upload skip + Circle & Ask quantized box cache)**, and **L3 (SQLite `usage_ledger` persistence)**.
+2. Verify cached sessions, duplicate PDF/PPTX uploads, and previously generated tones return in `<10ms` for **0 Credits**, and test graceful `402/429` Limit & Rate-Limit UX (*"Daily managed credits used — switch to BYOK..."* and `Retry-After` countdown).
 
-### Day 21 — Edge Cases & Resilience
-Handle invalid files, `>20` page PDF warnings, LibreOffice timeout/missing fallback message, Gemini JSON/rate-limit retries with exponential backoff, and non-math prose slides gracefully (skipping Stage 2.5 when `needs_hires_read == false`).
+### Day 21 — Backpressure, Circuit Breaker & Edge Cases
+Handle invalid files, `>20` page PDF warnings, LibreOffice bulkhead `Semaphore(2)` + timeout fallback, Gemini `429/503` exponential backoff with jitter + circuit breaker, Singleflight request coalescing, and skipping Stage 2.5 when `needs_hires_read == false`.
 
 ---
 
@@ -244,8 +252,8 @@ Expand `backend/tests/`:
 * `test_quota_and_byok.py` (per-session / daily / weekly limits, atomic credit deduction, Free vs. Pro plan tone/page gating, BYOK 0-credit bypass, encrypted key roundtrip)
 * `test_api.py` (FastAPI `TestClient` contract tests with mocked Gemini client)
 
-### Day 26 — Dockerization (`docker-compose.yml`)
-Package `backend/Dockerfile` (Python + LibreOffice + OpenCV + PyMuPDF) + `frontend/Dockerfile` + root `docker-compose.yml` and verify clean startup via `docker compose up --build`.
+### Day 26 — Dockerization (`docker-compose.yml` with Redis)
+Package `backend/Dockerfile` (Python + LibreOffice + OpenCV + PyMuPDF) + `frontend/Dockerfile` + **Redis 7 Alpine service** in root `docker-compose.yml` (with healthcheck & persistent volume), and verify clean startup via `docker compose up --build`.
 
 ### Day 27 — Flagship AI Engineering `README.md`
 Include:
@@ -265,4 +273,5 @@ Test 3 fresh unseen files end-to-end; document in `README.md` how `MySlate` (`El
 - [ ] **BYOK + Managed Credits (`QuotaGuard`)** enforcing `per-session`, `daily`, and `weekly` caps + Free / Pro / BYOK plans
 - [ ] Works uniformly across **Handwritten photos**, **Lecture PDFs**, and **PPT/PPTX**
 - [ ] Frontend supports Dual-Layer Spotlight (primary + dashed dependency), auto page-flip, **Circle & Ask**, **Pipeline Inspector**, and **BYOK/Quota Modal**
-- [ ] `evals/run_eval.py` produces measurable **1-Shot vs. 5-Stage** benchmark numbers + `pytest` passing + Docker working
+- [ ] **Redis + Systems Design Layer** active: multi-tier caching (`L1` HTTP immutable, `L2` Redis + SHA-256 dedup), sliding-window rate limiting (`429` + `Retry-After`), Singleflight lock, Bulkhead semaphores, and SSE async ingestion
+- [ ] `evals/run_eval.py` produces measurable **1-Shot vs. 5-Stage** benchmark numbers + `pytest` passing + Docker Compose (with Redis) working

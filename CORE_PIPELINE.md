@@ -246,6 +246,47 @@ Raw LLM tokens are confusing to students, so convert actual Gemini `usage_metada
 
 ---
 
+## Systems Design & Scalability Architecture (Redis, Caching, Rate Limiting & Resilience)
+
+To handle expensive multimodal LLM calls, heavy CPU conversions (LibreOffice / OpenCV), and concurrent public traffic without blowing up latency or API bills, PointNote applies production systems design patterns behind clean interfaces (**local in-memory/SQLite fallback in dev $\rightarrow$ Redis + PostgreSQL in Docker/production**):
+
+```mermaid
+flowchart TD
+    Client[React Client] --> Edge[API Middleware: Sliding-Window Rate Limiter]
+    Edge --> Cache{Redis L2 Cache / SHA-256 Dedup}
+    Cache -- Hit: Session / Walkthrough / PageHash --> FastOut[Return in <10ms · 0 Credits]
+    Cache -- Miss --> Lock[Singleflight Lock SET NX EX]
+    Lock --> Quota[Redis Atomic Credit Check + SQLite/PG Write-Through]
+    Quota --> Queue[Async Worker / Bulkhead Semaphores]
+    Queue --> LLM[Gemini API + Context Cache + Circuit Breaker]
+    LLM --> Store[Write Cache + Reconcile Ledger + SSE Progress]
+```
+
+### 1. Multi-Tier Caching & Content Deduplication
+* **L1 (Browser HTTP Cache):** Serve immutable page images (`display.png`) with `Cache-Control: public, max-age=86400, immutable` and `ETag` so multi-page flipping never re-downloads images.
+* **L2 (Redis Cache-Aside / Lazy Loading):**
+  * `session:{id}` & `walkthrough:{id}:{tone}:{lang}` cached with TTL (e.g., `24h`) for sub-10ms reloads and **0-credit** tone switching.
+  * **SHA-256 Content-Addressable Dedup:** Hash raw uploaded files/images (`doc_hash:{sha256}`). If two users upload the exact same lecture PDF or PPTX deck, skip Stages 2 & 2.5 completely and clone the verified `PageBlock` registry (**0 indexing tokens**).
+  * **Circle & Ask Box Cache:** Keyed by `(page_hash, quantized_box, normalized_question, tone, lang)` (quantized to nearest `1%` grid) to avoid redundant crops/LLM calls on repeated clicks.
+* **L3 (Gemini Context Caching + Disk/S3):** Pin multi-page context on active sessions using Gemini Context Caching (`~75%` cheaper input tokens on follow-up Q&A), backed by durable `session.json` / `app.db`.
+
+### 2. Dual-Layer Rate Limiting & Atomic Credit Quotas (Redis)
+* **Layer A — Endpoint Rate Limiting (Abuse & CPU Protection):**
+  * **Sliding Window Counter / Token Bucket in Redis** (`ZREMRANGEBYSCORE` / atomic Lua script) per `user_id` + IP:
+    * Heavy upload/conversion (`/api/sessions`): e.g., `3 req/min` (protects LibreOffice & RAM).
+    * Study & Ask (`/walkthrough`, `/ask`): e.g., `20 req/min` burst, including BYOK users.
+  * Returns standard HTTP `429 Too Many Requests` with `Retry-After` and `X-RateLimit-Remaining` headers.
+* **Layer B — Atomic Credit Quotas (Race-Condition Safe):**
+  * `QuotaGuard` keeps hot `session`, `daily`, and `weekly` credit balances in **Redis Hashes** (`HINCRBY` / Lua compare-and-reserve) so two parallel requests cannot bypass credit caps, then persists records to `usage_ledger` (**Write-Through**).
+
+### 3. Concurrency, Backpressure & Fault Tolerance
+* **Async Job Queue + SSE Progress:** Uploading a 20-slide `.pptx` runs Stages 1 $\rightarrow$ 2.5 asynchronously (`202 Accepted` + `job_id`), streaming live progress via **Server-Sent Events** (`GET /api/jobs/{id}/events`: *"Sharpness OK $\rightarrow$ 91% Ink Covered $\rightarrow$ Reading Tables"*).
+* **Singleflight (Request Coalescing):** A short-TTL Redis distributed lock (`SET lock:{session_id}:{tone}:{lang} NX EX 60`) prevents double-billing when a user double-clicks *Walk Me Through It* or refreshes mid-generation.
+* **Bulkhead Isolation:** Separate `asyncio.Semaphore` pools cap concurrent LibreOffice subprocesses (`max=2`) and concurrent Gemini Vision requests (`max=4`) so one large upload never starves interactive `Circle & Ask` latency.
+* **Retry + Circuit Breaker:** Exponential backoff with full jitter on transient `429/503` Gemini responses; trips a short cooldown circuit breaker on sustained upstream outages with graceful fallback to cached sessions.
+
+---
+
 ## How to Prove It Works: Evaluation Harness (`evals/`)
 
 To make this pipeline genuinely **provable** (and standout on a resume/GitHub):

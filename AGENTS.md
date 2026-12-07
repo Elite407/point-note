@@ -17,13 +17,13 @@ The following files and paths must **NEVER** be committed to Git, pushed to GitH
 
 ## 2. Git, Issue & PR Workflow (Mandatory)
 
-* **No Direct Commits to `main`:** `main` is protected. Every feature, fix, or chore must happen on its own branch:
-  * `feat/<issue-number>-<short-slug>` (e.g., `feat/2-stage1-normalizer`)
+* **No Direct Commits to `main`:** `main` is protected. Use **Milestone-Based Branches (Option A)**—avoid creating tiny daily micro-PRs; instead group a complete coherent milestone onto one branch with multiple clean commits:
+  * `feat/<milestone-issue>-<short-slug>` (e.g., `feat/15-week1-core-pipeline`)
   * `fix/<issue-number>-<short-slug>`
-  * `chore/<issue-number>-<short-slug>`
-* **Issue-Driven Development:**
-  * Every task corresponds to a GitHub Issue with explicit **Depends On / Blocked By** references.
-  * Reference the issue in PR descriptions (`Closes #<id>`).
+  * `chore/<short-slug>`
+* **Milestone-Driven Issues:**
+  * Every milestone corresponds to a GitHub Issue with explicit **Depends On / Blocked By** references.
+  * Reference the milestone issue in PR descriptions (`Closes #<id>`).
 * **No Blind Staging:** NEVER run `git add .` or `git add -A`. Stage explicit paths only.
 * **PR Review & Merge Gate:**
   * Every PR must pass **all CI checks** (`backend-ci`, `secret-scan`, and `frontend-ci` when present).
