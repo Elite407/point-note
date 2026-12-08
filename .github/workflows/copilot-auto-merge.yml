@@ -1,0 +1,32 @@
+name: Auto-Merge After Copilot Review
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge-on-copilot:
+    name: Queue Auto-Merge on Copilot Review
+    if: >-
+      contains(github.event.review.user.login, 'copilot') &&
+      github.event.pull_request.state == 'open' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enable squash auto-merge once CI and review threads pass
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REVIEW_COMMIT_ID: ${{ github.event.review.commit_id }}
+        run: |
+          if [ "$REVIEW_COMMIT_ID" != "$HEAD_SHA" ]; then
+            echo "Copilot review is for an older commit ($REVIEW_COMMIT_ID != $HEAD_SHA); skipping auto-merge."
+            exit 0
+          fi
+          gh pr merge "$PR_NUMBER" --repo "${{ github.repository }}" --auto --squash
