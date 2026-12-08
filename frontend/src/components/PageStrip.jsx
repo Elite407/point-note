@@ -23,6 +23,7 @@ export default function PageStrip({ pages = [], activePageNumber = 1, onSelectPa
           <button
             key={page.page_number}
             type="button"
+            aria-current={isActive ? 'page' : undefined}
             onClick={() => onSelectPage?.(page.page_number)}
             className={`group relative shrink-0 flex items-center gap-2.5 rounded-lg border p-1.5 pr-3 text-left transition-all cursor-pointer ${
               isActive
@@ -47,10 +48,13 @@ export default function PageStrip({ pages = [], activePageNumber = 1, onSelectPa
                   Page {page.page_number}
                 </span>
                 {page.is_blurry && (
-                  <AlertTriangle
-                    className="h-3 w-3 text-amber-500"
+                  <span
                     title="Low sharpness detected in Stage 1"
-                  />
+                    className="inline-flex items-center"
+                  >
+                    <AlertTriangle className="h-3 w-3 text-amber-500" aria-hidden="true" />
+                    <span className="sr-only">Low sharpness detected in Stage 1</span>
+                  </span>
                 )}
               </div>
               <p className="text-[11px] text-slate-500">

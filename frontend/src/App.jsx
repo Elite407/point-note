@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   AlertTriangle,
   Bug,
   Compass,
@@ -10,12 +11,15 @@ import {
   MessageCircleQuestion,
   Plus,
   RotateCcw,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import {
+  ensureAuthSession,
   fetchQuota,
   getSession,
+  getSessionByokHint,
   getSessionByokKey,
   listSessions,
 } from './api/client.js';
@@ -29,6 +33,9 @@ const SIDEBAR_TABS = [
   { id: 'debug', label: 'Pipeline Debug', icon: Bug },
 ];
 
+const MIN_ZOOM_PCT = 50;
+const MAX_ZOOM_PCT = 300;
+
 export default function App() {
   const [sessions, setSessions] = useState([]);
   const [activeSession, setActiveSession] = useState(null);
@@ -37,6 +44,7 @@ export default function App() {
 
   const [quota, setQuota] = useState(null);
   const [quotaLoading, setQuotaLoading] = useState(true);
+  const [workspaceError, setWorkspaceError] = useState('');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [showNewNotesBanner, setShowNewNotesBanner] = useState(false);
 
@@ -45,45 +53,79 @@ export default function App() {
   const [autoZoom, setAutoZoom] = useState(true);
   const [circleMode, setCircleMode] = useState(false);
 
+  const loadAbortRef = useRef(null);
+  const selectAbortRef = useRef(null);
+
   const loadWorkspaceData = useCallback(async (sessionId = null) => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
     setQuotaLoading(true);
     try {
+      await ensureAuthSession({ signal: controller.signal });
       const [quotaRes, sessionsRes] = await Promise.allSettled([
-        fetchQuota(sessionId),
-        listSessions(),
+        fetchQuota(sessionId, { signal: controller.signal }),
+        listSessions({ signal: controller.signal }),
       ]);
+      if (controller.signal.aborted) return;
+
       if (quotaRes.status === 'fulfilled') {
         setQuota(quotaRes.value);
+      } else {
+        setQuota(null);
       }
+
       if (sessionsRes.status === 'fulfilled') {
         setSessions(sessionsRes.value);
       }
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        setQuota(null);
+      }
     } finally {
-      setQuotaLoading(false);
+      if (!controller.signal.aborted) {
+        setQuotaLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     loadWorkspaceData(null);
+    return () => {
+      loadAbortRef.current?.abort();
+      selectAbortRef.current?.abort();
+    };
   }, [loadWorkspaceData]);
 
   async function handleSelectSession(sessionId) {
     if (!sessionId) return;
+    selectAbortRef.current?.abort();
+    const controller = new AbortController();
+    selectAbortRef.current = controller;
+
+    setWorkspaceError('');
     try {
-      const loaded = await getSession(sessionId);
+      const loaded = await getSession(sessionId, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setActiveSession(loaded);
       setActivePageNumber(loaded.pages?.[0]?.page_number || 1);
       setShowNewNotesBanner(false);
       await loadWorkspaceData(sessionId);
-    } catch {
-      // Keep current view if session cannot be loaded.
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        setWorkspaceError(err?.message || 'Unable to load the selected study session.');
+      }
     }
   }
 
   function handleNewNotesClick() {
+    selectAbortRef.current?.abort();
     setActiveSession(null);
     setActivePageNumber(1);
     setShowNewNotesBanner(true);
+    setWorkspaceError('');
+    void loadWorkspaceData(null);
   }
 
   const activePage =
@@ -100,9 +142,30 @@ export default function App() {
         quota={quota}
         quotaLoading={quotaLoading}
         hasLocalByok={Boolean(getSessionByokKey())}
+        localByokHint={getSessionByokHint()}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onNewNotes={handleNewNotesClick}
       />
+
+      {workspaceError && (
+        <div
+          role="alert"
+          className="shrink-0 bg-rose-50 border-b border-rose-200 px-4 py-2 text-xs text-rose-800 flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>{workspaceError}</span>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setWorkspaceError('')}
+            className="rounded p-0.5 hover:bg-rose-100 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
         {/* Main 68%: NoteCanvas + toolbar + PageStrip */}
@@ -111,9 +174,11 @@ export default function App() {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setZoomPct((z) => Math.max(50, z - 15))}
+                aria-label="Zoom out"
+                disabled={zoomPct <= MIN_ZOOM_PCT}
+                onClick={() => setZoomPct((z) => Math.max(MIN_ZOOM_PCT, z - 15))}
                 title="Zoom out"
-                className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
               >
                 <ZoomOut className="h-4 w-4" />
               </button>
@@ -122,9 +187,11 @@ export default function App() {
               </span>
               <button
                 type="button"
-                onClick={() => setZoomPct((z) => Math.min(300, z + 15))}
+                aria-label="Zoom in"
+                disabled={zoomPct >= MAX_ZOOM_PCT}
+                onClick={() => setZoomPct((z) => Math.min(MAX_ZOOM_PCT, z + 15))}
                 title="Zoom in"
-                className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
               >
                 <ZoomIn className="h-4 w-4" />
               </button>
@@ -141,6 +208,7 @@ export default function App() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                aria-pressed={autoZoom}
                 onClick={() => setAutoZoom((v) => !v)}
                 className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   autoZoom
@@ -154,6 +222,7 @@ export default function App() {
 
               <button
                 type="button"
+                aria-pressed={circleMode}
                 onClick={() => {
                   setCircleMode((v) => !v);
                   setSidebarTab('ask');
@@ -170,9 +239,9 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 p-4 flex items-center justify-center overflow-auto">
+          <div className="flex-1 min-h-0 p-4 overflow-auto grid place-items-center">
             {activePage ? (
-              <div className="relative rounded-xl border border-slate-200 bg-white shadow-sm p-2 max-h-full max-w-full">
+              <div className="m-auto rounded-xl border border-slate-200 bg-white shadow-sm p-2">
                 {activePage.is_blurry && (
                   <div className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 flex items-center gap-2">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
@@ -182,12 +251,14 @@ export default function App() {
                     </span>
                   </div>
                 )}
-                <img
-                  src={activePage.display_url}
-                  alt={`Note page ${activePage.page_number}`}
-                  style={{ transform: `scale(${zoomPct / 100})` }}
-                  className="max-h-[68vh] w-auto object-contain rounded-lg origin-center transition-transform duration-200"
-                />
+                <div className="overflow-auto max-w-full">
+                  <img
+                    src={activePage.display_url}
+                    alt={`Note page ${activePage.page_number}`}
+                    style={{ height: `${Math.round((68 * zoomPct) / 100)}vh`, width: 'auto' }}
+                    className="max-w-none object-contain rounded-lg transition-[height] duration-200"
+                  />
+                </div>
               </div>
             ) : (
               <div className="w-full max-w-xl rounded-2xl border-2 border-dashed border-slate-300 bg-white/90 p-8 text-center shadow-xs space-y-4">
@@ -216,7 +287,7 @@ export default function App() {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>+ New Notes</span>
+                    <span>New Notes</span>
                   </button>
                 </div>
               </div>
@@ -232,14 +303,22 @@ export default function App() {
 
         {/* Sidebar 32%: Walkthrough, Circle & Ask, Pipeline Debug */}
         <aside className="lg:w-[32%] lg:min-w-[340px] lg:max-w-[460px] min-h-0 border-t lg:border-t-0 lg:border-l border-slate-200 bg-white flex flex-col">
-          <div className="h-11 shrink-0 border-b border-slate-200 px-2 flex items-center gap-1 bg-slate-50/70">
+          <div
+            role="tablist"
+            aria-label="Tutor sidebar sections"
+            className="h-11 shrink-0 border-b border-slate-200 px-2 flex items-center gap-1 bg-slate-50/70"
+          >
             {SIDEBAR_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = sidebarTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  id={`tab-${tab.id}`}
+                  role="tab"
                   type="button"
+                  aria-selected={active}
+                  aria-controls={`panel-${tab.id}`}
                   onClick={() => setSidebarTab(tab.id)}
                   className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     active
@@ -254,7 +333,12 @@ export default function App() {
             })}
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto p-4">
+          <div
+            id={`panel-${sidebarTab}`}
+            role="tabpanel"
+            aria-labelledby={`tab-${sidebarTab}`}
+            className="flex-1 min-h-0 overflow-y-auto p-4"
+          >
             {sidebarTab === 'walkthrough' && (
               <div className="space-y-3">
                 <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5">

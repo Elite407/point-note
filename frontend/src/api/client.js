@@ -1,5 +1,4 @@
 const BYOK_STORAGE_KEY = 'pointnote_byok_key';
-const USER_ID_STORAGE_KEY = 'pointnote_user_id';
 
 export class ApiError extends Error {
   constructor(message, { status = 500, detail = null, retryAfter = null } = {}) {
@@ -11,20 +10,24 @@ export class ApiError extends Error {
   }
 }
 
-export function getUserId() {
-  try {
-    return window.localStorage.getItem(USER_ID_STORAGE_KEY) || 'local-dev';
-  } catch {
-    return 'local-dev';
-  }
-}
-
 export function getSessionByokKey() {
   try {
     return window.sessionStorage.getItem(BYOK_STORAGE_KEY) || '';
   } catch {
     return '';
   }
+}
+
+export function maskClientKey(rawKey) {
+  const cleaned = (rawKey || '').trim();
+  if (cleaned.length < 16) {
+    return cleaned ? '****' : '';
+  }
+  return `${cleaned.slice(0, 4)}...${cleaned.slice(-4)}`;
+}
+
+export function getSessionByokHint() {
+  return maskClientKey(getSessionByokKey());
 }
 
 export function setSessionByokKey(rawKey) {
@@ -40,22 +43,62 @@ export function setSessionByokKey(rawKey) {
   }
 }
 
-function buildHeaders(extraHeaders = {}) {
-  const headers = {
-    'X-User-Id': getUserId(),
-    ...extraHeaders,
-  };
-  const byokKey = getSessionByokKey();
-  if (byokKey) {
-    headers['X-User-Gemini-Key'] = byokKey;
+function buildHeaders(extraHeaders = {}, { includeByokHeader = false } = {}) {
+  const headers = { ...extraHeaders };
+  if (includeByokHeader) {
+    const byokKey = getSessionByokKey();
+    if (byokKey) {
+      headers['X-User-Gemini-Key'] = byokKey;
+    }
   }
   return headers;
 }
 
+function formatDetailMessage(detail, status) {
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (!item || typeof item !== 'object') return String(item || '');
+        const loc = Array.isArray(item.loc) ? item.loc.slice(1).join('.') : '';
+        return loc ? `${loc}: ${item.msg || 'Invalid value'}` : item.msg || 'Invalid value';
+      })
+      .filter(Boolean);
+    if (parts.length > 0) {
+      return parts.join('; ');
+    }
+  }
+  if (detail && typeof detail === 'object' && detail.message) {
+    return detail.message;
+  }
+  if (typeof detail === 'string' && detail.trim()) {
+    return detail;
+  }
+  return `Request failed with status ${status}`;
+}
+
+function parseRetryAfter(response, detail) {
+  const headerVal = response.headers.get('retry-after');
+  if (headerVal != null && headerVal.trim() !== '') {
+    const num = Number(headerVal);
+    if (Number.isFinite(num) && num >= 0) {
+      return num;
+    }
+  }
+  if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+    const bodyVal = Number(detail.retry_after);
+    if (Number.isFinite(bodyVal) && bodyVal >= 0) {
+      return bodyVal;
+    }
+  }
+  return null;
+}
+
 async function requestJson(url, options = {}) {
+  const { includeByokHeader = false, headers: extraHeaders, ...fetchOptions } = options;
   const response = await fetch(url, {
-    ...options,
-    headers: buildHeaders(options.headers || {}),
+    credentials: 'include',
+    ...fetchOptions,
+    headers: buildHeaders(extraHeaders || {}, { includeByokHeader }),
   });
 
   const contentType = response.headers.get('content-type') || '';
@@ -64,25 +107,29 @@ async function requestJson(url, options = {}) {
     : await response.text();
 
   if (!response.ok) {
-    const retryHeader = response.headers.get('retry-after');
-    const detail = payload && typeof payload === 'object' ? payload.detail ?? payload : payload;
-    const message =
-      (detail && typeof detail === 'object' && detail.message) ||
-      (typeof detail === 'string' && detail) ||
-      `Request failed with status ${response.status}`;
-    throw new ApiError(message, {
+    const detail = payload && typeof payload === 'object' ? (payload.detail ?? payload) : payload;
+    throw new ApiError(formatDetailMessage(detail, response.status), {
       status: response.status,
       detail,
-      retryAfter: retryHeader ? Number(retryHeader) : null,
+      retryAfter: parseRetryAfter(response, detail),
     });
   }
 
   return payload;
 }
 
-export function fetchQuota(sessionId = null) {
+export async function ensureAuthSession({ signal } = {}) {
+  try {
+    return await requestJson('/api/auth/session', { method: 'POST', signal });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    return null;
+  }
+}
+
+export function fetchQuota(sessionId = null, { signal } = {}) {
   const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : '';
-  return requestJson(`/api/quota${query}`);
+  return requestJson(`/api/quota${query}`, { signal });
 }
 
 export function validateByok(apiKey, save = false) {
@@ -97,36 +144,75 @@ export function removeByok() {
   return requestJson('/api/byok', { method: 'DELETE' });
 }
 
-export function listSessions() {
-  return requestJson('/api/sessions');
+export function listSessions({ signal } = {}) {
+  return requestJson('/api/sessions', { signal });
 }
 
-export function getSession(sessionId) {
-  return requestJson(`/api/sessions/${encodeURIComponent(sessionId)}`);
+export function getSession(sessionId, { signal } = {}) {
+  return requestJson(`/api/sessions/${encodeURIComponent(sessionId)}`, { signal });
 }
 
-export function getSessionTrace(sessionId) {
-  return requestJson(`/api/sessions/${encodeURIComponent(sessionId)}/trace`);
+export function getSessionTrace(sessionId, { signal } = {}) {
+  return requestJson(`/api/sessions/${encodeURIComponent(sessionId)}/trace`, { signal });
 }
 
-export function uploadSession(files, title = '') {
+export function uploadSession(files, title = '', { asyncMode = false, signal } = {}) {
   const formData = new FormData();
   for (const file of files) {
     formData.append('files', file);
   }
-  if (title.trim()) {
-    formData.append('title', title.trim());
+  const cleanTitle = (title || '').trim();
+  if (cleanTitle) {
+    formData.append('title', cleanTitle);
   }
-  return requestJson('/api/sessions', {
+  const query = asyncMode ? '?async_mode=true' : '';
+  return requestJson(`/api/sessions${query}`, {
     method: 'POST',
     body: formData,
+    includeByokHeader: true,
+    signal,
   });
+}
+
+export function subscribeToJobEvents(jobId, { onEvent, onError } = {}) {
+  const source = new EventSource(`/api/jobs/${encodeURIComponent(jobId)}/events`, {
+    withCredentials: true,
+  });
+  const eventTypes = [
+    'stage1_started',
+    'stage1_done',
+    'stage2_started',
+    'stage2_done',
+    'stage2_5_started',
+    'stage2_5_done',
+    'completed',
+    'failed',
+  ];
+  for (const type of eventTypes) {
+    source.addEventListener(type, (evt) => {
+      try {
+        const parsed = JSON.parse(evt.data);
+        onEvent?.(parsed);
+        if (type === 'completed' || type === 'failed') {
+          source.close();
+        }
+      } catch {
+        onEvent?.({ event: type, message: evt.data });
+      }
+    });
+  }
+  source.onerror = (err) => {
+    onError?.(err);
+    source.close();
+  };
+  return () => source.close();
 }
 
 export function generateWalkthrough(sessionId, tone = 'friend', language = 'english') {
   const params = new URLSearchParams({ tone, language });
   return requestJson(`/api/sessions/${encodeURIComponent(sessionId)}/walkthrough?${params}`, {
     method: 'POST',
+    includeByokHeader: true,
   });
 }
 
@@ -135,5 +221,6 @@ export function askCircleQuestion(sessionId, payload) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    includeByokHeader: true,
   });
 }

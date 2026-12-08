@@ -7,6 +7,14 @@ function formatWindow(win) {
   return `${win.remaining}/${win.limit}`;
 }
 
+function isWindowEmpty(win) {
+  return Boolean(win && win.remaining != null && win.remaining === 0);
+}
+
+function isWindowLow(win) {
+  return Boolean(win && win.remaining != null && win.remaining <= 3);
+}
+
 export default function TopBar({
   sessions = [],
   activeSession = null,
@@ -14,21 +22,31 @@ export default function TopBar({
   quota = null,
   quotaLoading = false,
   hasLocalByok = false,
+  localByokHint = '',
   onOpenSettings,
   onNewNotes,
 }) {
   const isByok = hasLocalByok || quota?.key_mode === 'byok';
-  const dailyLow = !isByok && quota?.daily?.remaining != null && quota.daily.remaining <= 3;
-  const dailyEmpty = !isByok && quota?.daily?.remaining === 0;
+  const activeHint = hasLocalByok ? localByokHint : quota?.saved_byok_hint;
+
+  const anyEmpty =
+    !isByok &&
+    (isWindowEmpty(quota?.session) || isWindowEmpty(quota?.daily) || isWindowEmpty(quota?.weekly));
+  const anyLow =
+    !isByok &&
+    (isWindowLow(quota?.session) || isWindowLow(quota?.daily) || isWindowLow(quota?.weekly));
 
   let meterStyle = 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200/70';
   if (isByok) {
     meterStyle = 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100';
-  } else if (dailyEmpty) {
+  } else if (anyEmpty) {
     meterStyle = 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100';
-  } else if (dailyLow) {
+  } else if (anyLow) {
     meterStyle = 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100';
   }
+
+  const hasActiveInList =
+    activeSession && sessions.some((s) => s.session_id === activeSession.session_id);
 
   return (
     <header className="h-14 shrink-0 border-b border-slate-200 bg-white px-4 flex items-center justify-between gap-4">
@@ -44,7 +62,7 @@ export default function TopBar({
 
         <span className="text-slate-300 hidden sm:inline">/</span>
 
-        {sessions.length > 0 ? (
+        {sessions.length > 0 || activeSession ? (
           <div className="relative min-w-0 max-w-xs">
             <select
               aria-label="Active study session"
@@ -53,6 +71,11 @@ export default function TopBar({
               className="appearance-none w-full rounded-lg border border-slate-200 bg-slate-50 pl-3 pr-8 py-1.5 text-sm font-medium text-slate-800 truncate focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
             >
               {!activeSession && <option value="">Select a study session…</option>}
+              {activeSession && !hasActiveInList && (
+                <option value={activeSession.session_id}>
+                  {activeSession.title} ({activeSession.pages?.length || 0}p)
+                </option>
+              )}
               {sessions.map((sess) => (
                 <option key={sess.session_id} value={sess.session_id}>
                   {sess.title} ({sess.pages?.length || 0}p)
@@ -63,7 +86,7 @@ export default function TopBar({
           </div>
         ) : (
           <span className="text-sm font-medium text-slate-500 truncate">
-            {activeSession?.title || 'Visual Spatial Note Tutor'}
+            Visual Spatial Note Tutor
           </span>
         )}
       </div>
@@ -79,10 +102,8 @@ export default function TopBar({
             <>
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
               <span>BYOK Active</span>
-              {quota?.saved_byok_hint && (
-                <span className="hidden md:inline text-emerald-700/80">
-                  ({quota.saved_byok_hint})
-                </span>
+              {activeHint && (
+                <span className="hidden md:inline text-emerald-700/80">({activeHint})</span>
               )}
             </>
           ) : quotaLoading ? (

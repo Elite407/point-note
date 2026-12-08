@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, KeyRound, ShieldCheck, Trash2, X } from 'lucide-react';
 import {
+  getSessionByokHint,
   getSessionByokKey,
   removeByok,
   setSessionByokKey,
@@ -10,9 +11,9 @@ import {
 function MeterBar({ label, windowData }) {
   if (!windowData) return null;
   const unlimited = windowData.limit == null;
-  const pct = unlimited
-    ? 0
-    : Math.min(100, Math.round((windowData.used / Math.max(1, windowData.limit)) * 100));
+  const limit = unlimited ? 0 : Math.max(1, windowData.limit);
+  const used = Math.max(0, windowData.used ?? 0);
+  const pct = unlimited ? 100 : Math.min(100, Math.round((used / limit) * 100));
 
   return (
     <div className="space-y-1">
@@ -22,7 +23,17 @@ function MeterBar({ label, windowData }) {
           {unlimited ? 'Unlimited (BYOK)' : `${windowData.remaining} / ${windowData.limit} left`}
         </span>
       </div>
-      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={unlimited ? undefined : limit}
+        aria-valuenow={unlimited ? undefined : used}
+        aria-valuetext={
+          unlimited ? 'Unlimited with BYOK' : `${windowData.remaining} of ${windowData.limit} left`
+        }
+        className="h-2 rounded-full bg-slate-100 overflow-hidden"
+      >
         <div
           className={`h-full rounded-full transition-all ${
             unlimited
@@ -41,15 +52,49 @@ function MeterBar({ label, windowData }) {
 }
 
 export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdated }) {
-  const [apiKeyInput, setApiKeyInput] = useState(() => getSessionByokKey());
+  const titleId = useId();
+  const [apiKeyInput, setApiKeyInput] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [saveOnServer, setSaveOnServer] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
+  const inputRef = useRef(null);
+  const previousFocusRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    previousFocusRef.current = document.activeElement;
+    setApiKeyInput(getSessionByokKey());
+    setShowKey(false);
+    setSaveOnServer(false);
+    setFeedback(null);
+
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 0);
+
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose?.();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', handleKeyDown);
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
-  const isByokActive = Boolean(getSessionByokKey()) || quota?.key_mode === 'byok';
+  const sessionKeyHint = getSessionByokHint();
+  const hasSessionKey = Boolean(getSessionByokKey());
+  const isByokActive = hasSessionKey || quota?.key_mode === 'byok';
 
   async function handleValidateAndActivate(event) {
     event.preventDefault();
@@ -69,6 +114,8 @@ export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdate
       }
       if (saveOnServer) {
         setSessionByokKey('');
+        setApiKeyInput('');
+        setShowKey(false);
       } else {
         setSessionByokKey(trimmed);
       }
@@ -85,20 +132,31 @@ export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdate
     setSubmitting(true);
     setFeedback(null);
     try {
+      if (quota?.saved_byok_hint) {
+        await removeByok();
+      }
       setSessionByokKey('');
       setApiKeyInput('');
-      await removeByok();
+      setShowKey(false);
       setFeedback({ ok: true, text: 'BYOK key cleared. Switched back to managed credits.' });
       await onQuotaUpdated?.();
     } catch (err) {
-      setFeedback({ ok: false, text: err.message || 'Could not clear saved key.' });
+      setFeedback({ ok: false, text: err.message || 'Could not clear saved server key.' });
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -106,7 +164,7 @@ export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdate
               <KeyRound className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">
+              <h2 id={titleId} className="text-sm font-semibold text-slate-900">
                 AI Credits &amp; Bring Your Own Key (BYOK)
               </h2>
               <p className="text-xs text-slate-500">
@@ -151,18 +209,25 @@ export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdate
           </div>
 
           <form onSubmit={handleValidateAndActivate} className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label htmlFor="byok-input" className="text-xs font-semibold text-slate-700">
                 User Gemini API Key (X-User-Gemini-Key)
               </label>
-              {quota?.saved_byok_hint && (
+              {hasSessionKey ? (
                 <span className="text-[11px] text-emerald-700 font-medium">
-                  Saved: {quota.saved_byok_hint}
+                  Session key: {sessionKeyHint}
                 </span>
+              ) : (
+                quota?.saved_byok_hint && (
+                  <span className="text-[11px] text-emerald-700 font-medium">
+                    Saved on server: {quota.saved_byok_hint}
+                  </span>
+                )
               )}
             </div>
             <div className="relative">
               <input
+                ref={inputRef}
                 id="byok-input"
                 type={showKey ? 'text' : 'password'}
                 value={apiKeyInput}
@@ -193,6 +258,8 @@ export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdate
 
             {feedback && (
               <div
+                role="status"
+                aria-live="polite"
                 className={`rounded-lg px-3 py-2 text-xs flex items-center gap-2 ${
                   feedback.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'
                 }`}
