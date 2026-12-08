@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, Field
 
@@ -73,6 +73,15 @@ class TeachingBeat(BaseModel):
     relation_to_next: str = ""
 
 
+class HighlightRef(BaseModel):
+    """Verified page coordinate linked inside a WalkthroughStep or AskResponse."""
+
+    page_number: int = Field(ge=1)
+    block_id: str | None = None
+    box: BoundingBox
+    label: str = ""
+
+
 class WalkthroughStep(BaseModel):
     """Grounded explanation step rendered in the UI for a selected persona/language."""
 
@@ -81,6 +90,9 @@ class WalkthroughStep(BaseModel):
     page_number: int = Field(ge=1)
     primary_boxes: list[BoundingBox] = Field(min_length=1)
     dependency_boxes: list[BoundingBox] = Field(default_factory=list)
+    primary_block_ids: list[str] = Field(default_factory=list)
+    dependency_block_ids: list[str] = Field(default_factory=list)
+    dependency_refs: list[HighlightRef] = Field(default_factory=list)
     spatial_cue: str = Field(min_length=1)
     visual_callout: str = Field(min_length=1)
     explanation: str = Field(min_length=1)
@@ -100,6 +112,8 @@ class SessionInfo(BaseModel):
 
     session_id: str = Field(min_length=1)
     title: str = Field(min_length=1)
+    topic_summary: str = ""
+    source_hash: str = ""
     pages: list[PageInfo] = Field(default_factory=list)
     beats: list[TeachingBeat] = Field(default_factory=list)
     walkthroughs: dict[str, WalkthroughVariant] = Field(default_factory=dict)
@@ -114,15 +128,6 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
     tone: ToneType = "friend"
     language: LanguageType = "english"
-
-
-class HighlightRef(BaseModel):
-    """Verified page coordinate linked inside an AskResponse."""
-
-    page_number: int = Field(ge=1)
-    block_id: str | None = None
-    box: BoundingBox
-    label: str = ""
 
 
 class AskResponse(BaseModel):
@@ -151,6 +156,10 @@ class QuotaStatus(BaseModel):
     session: QuotaWindow
     daily: QuotaWindow
     weekly: QuotaWindow
+    saved_byok_hint: str | None = None
+    max_pages_per_session: int = 5
+    allowed_tones: list[ToneType] = Field(default_factory=lambda: ["friend"])
+    allowed_languages: list[LanguageType] = Field(default_factory=lambda: ["english"])
 
 
 class TokenUsage(BaseModel):
@@ -161,3 +170,46 @@ class TokenUsage(BaseModel):
     cached_tokens: int = Field(default=0, ge=0)
     total_tokens: int = Field(default=0, ge=0)
     credits_charged: int = Field(default=0, ge=0)
+
+
+class ByokValidateRequest(BaseModel):
+    """Request payload to validate (and optionally save encrypted) a user Gemini API key."""
+
+    api_key: str = Field(min_length=1)
+    save: bool = False
+
+
+class ByokValidateResponse(BaseModel):
+    """Validation result for a user-supplied BYOK key (never contains the raw key)."""
+
+    valid: bool
+    key_hint: str
+    saved: bool = False
+    message: str
+
+
+class StageTraceEvent(BaseModel):
+    """Execution telemetry and gate verification outcome for one pipeline stage."""
+
+    stage: str = Field(min_length=1)
+    status: Literal["passed", "repaired", "skipped", "failed"] = "passed"
+    duration_ms: float = Field(default=0.0, ge=0.0)
+    cache_hit: bool = False
+    tokens: TokenUsage = Field(default_factory=TokenUsage)
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class PipelineTrace(BaseModel):
+    """Full provable execution trace persisted to pipeline_trace.json."""
+
+    session_id: str = Field(min_length=1)
+    events: list[StageTraceEvent] = Field(default_factory=list)
+    updated_at: str = Field(min_length=1)
+
+
+class JobAcceptedResponse(BaseModel):
+    """Response returned when uploading with async_mode=true."""
+
+    job_id: str = Field(min_length=1)
+    session_id: str = Field(min_length=1)
+    status: Literal["queued", "processing", "completed", "failed"] = "queued"

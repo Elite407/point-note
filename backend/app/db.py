@@ -14,9 +14,10 @@ def _utc_now_iso(now: datetime | None = None) -> str:
 def get_connection(db_path: Path) -> Iterator[sqlite3.Connection]:
     """Open a SQLite connection with foreign keys and Row factory enabled."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path))
+    conn = sqlite3.connect(str(db_path), timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA busy_timeout = 5000;")
     try:
         yield conn
         conn.commit()
@@ -72,14 +73,24 @@ def init_db(db_path: Path) -> None:
 
 def ensure_user(conn: sqlite3.Connection, user_id: str, default_plan: str = "free") -> str:
     """Ensure a user row exists and return their active plan tier."""
-    row = conn.execute("SELECT plan FROM users WHERE id = ?", (user_id,)).fetchone()
-    if row is not None:
-        return str(row["plan"])
     conn.execute(
-        "INSERT INTO users (id, plan, created_at) VALUES (?, ?, ?)",
+        "INSERT OR IGNORE INTO users (id, plan, created_at) VALUES (?, ?, ?)",
         (user_id, default_plan, _utc_now_iso()),
     )
-    return default_plan
+    row = conn.execute("SELECT plan FROM users WHERE id = ?", (user_id,)).fetchone()
+    return str(row["plan"]) if row is not None else default_plan
+
+
+def set_user_plan(conn: sqlite3.Connection, user_id: str, plan: str) -> None:
+    """Insert or update a user's active plan tier."""
+    conn.execute(
+        """
+        INSERT INTO users (id, plan, created_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET plan = excluded.plan
+        """,
+        (user_id, plan, _utc_now_iso()),
+    )
 
 
 def record_usage(
