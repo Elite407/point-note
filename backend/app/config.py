@@ -37,6 +37,20 @@ class Settings(BaseSettings):
     pro_weekly_credits: int = 600
     pro_session_credits: int = 60
 
+    # Redis cache & rate limiting (empty redis_url falls back to in-memory)
+    redis_url: str = ""
+    cache_ttl_seconds: int = 86400
+    singleflight_ttl_seconds: int = 60
+
+    # Rate limits & bulkhead / resilience controls
+    upload_rate_limit_per_min: int = 3
+    ask_rate_limit_per_min: int = 20
+    max_soffice_concurrent: int = 2
+    max_llm_concurrent: int = 4
+    llm_max_retries: int = 2
+    circuit_breaker_failures: int = 5
+    circuit_breaker_cooldown_seconds: int = 30
+
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",
