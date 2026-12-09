@@ -14,7 +14,12 @@ from app.models.schemas import (
     WalkthroughStep,
 )
 
-HIRES_REQUIRED_TYPES: set[BlockType] = {"table", "matrix", "equation_block"}
+HIRES_REQUIRED_TYPES: set[BlockType] = {
+    "table",
+    "matrix",
+    "equation_block",
+    "derivation_step",
+}
 CORE_BLOCK_TYPES: set[BlockType] = {"derivation_step", "equation_block", "matrix", "table"}
 TONE_MAX_WORDS: dict[ToneType, int] = {
     "friend": 110,
@@ -23,11 +28,13 @@ TONE_MAX_WORDS: dict[ToneType, int] = {
 }
 
 _STRUCTURAL_NUMBER_RE = re.compile(
-    r"\b(?:page|step|beat|row|rows|col|cols|column|columns|line|lines)\s+\d+\b",
+    r"\b(?:page|step|beat|row|rows|col|cols|column|columns|line|lines)[-\s]+\d+\b",
     re.IGNORECASE,
 )
 _ORDINAL_RE = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
-_NUMBER_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])-?\d+(?:\.\d+)?(?![A-Za-z0-9_])")
+_UNSPACED_MINUS_RE = re.compile(r"(?<=[A-Za-z)])-(?=\d)")
+_STANDALONE_NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_])-?\d+(?:\.\d+)?(?![A-Za-z0-9_])")
+_COEFF_NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_])-?\d+(?:\.\d+)?(?=[A-Za-z(])")
 
 
 class GateValidationError(ValueError):
@@ -81,14 +88,14 @@ class Gate4Report:
         return "; ".join(issues) if issues else "ok"
 
 
-def clamp_box(coords: list[int]) -> list[int] | None:
+def clamp_box(coords: list[int | float]) -> list[int] | None:
     """Clamp [ymin, xmin, ymax, xmax] to 0..1000; return None if degenerate."""
     if len(coords) != 4:
         return None
-    ymin = max(0, min(1000, int(coords[0])))
-    xmin = max(0, min(1000, int(coords[1])))
-    ymax = max(0, min(1000, int(coords[2])))
-    xmax = max(0, min(1000, int(coords[3])))
+    ymin = max(0, min(1000, round(float(coords[0]))))
+    xmin = max(0, min(1000, round(float(coords[1]))))
+    ymax = max(0, min(1000, round(float(coords[2]))))
+    xmax = max(0, min(1000, round(float(coords[3]))))
     if ymin >= ymax or xmin >= xmax:
         return None
     return [ymin, xmin, ymax, xmax]
@@ -162,19 +169,21 @@ def suppress_overlapping_candidates(
 
 
 def normalize_and_filter_blocks(
-    raw_blocks: list[tuple[BlockType, list[int], str, bool]],
+    raw_blocks: list[tuple[BlockType, list[int | float], str, bool]],
     *,
     page_number: int,
     min_area_ratio: float = 0.005,
     iou_threshold: float = 0.70,
+    exempt_min_area_indices: set[int] | None = None,
 ) -> list[PageBlock]:
     """Validate geometry, filter tiny noise, apply NMS, and build PageBlock list."""
+    exempt = exempt_min_area_indices or set()
     valid_candidates: list[tuple[BlockType, list[int], str, bool]] = []
-    for b_type, raw_box, brief, needs_hires in raw_blocks:
+    for idx, (b_type, raw_box, brief, needs_hires) in enumerate(raw_blocks):
         clamped = clamp_box(raw_box)
         if clamped is None:
             continue
-        if box_area_ratio(clamped) < min_area_ratio:
+        if idx not in exempt and box_area_ratio(clamped) < min_area_ratio:
             continue
         cleaned_brief = brief.strip() or f"{b_type} region"
         valid_candidates.append((b_type, clamped, cleaned_brief, needs_hires))
@@ -290,13 +299,26 @@ def validate_teaching_beats(
     registry = build_block_registry(pages)
     total_blocks = len(registry)
 
+    if not beats:
+        return Gate3Report(
+            passed=False,
+            granularity_error="At least 1 TeachingBeat is required.",
+        )
+
     phantom_ids: list[str] = []
     mixed_page_beats: list[int] = []
     forward_errors: list[tuple[int, str]] = []
     covered_primary_ids: set[str] = set()
-    seen_blocks: set[str] = set()
 
-    for beat in beats:
+    # Map each primary block_id to its earliest 1-based beat index so non-core context
+    # blocks (e.g. problem_statement) can be cited in Beat 1's dependency_block_ids.
+    earliest_primary_beat: dict[str, int] = {}
+    for pos, beat in enumerate(beats, start=1):
+        for bid in beat.primary_block_ids:
+            if bid in registry and bid not in earliest_primary_beat:
+                earliest_primary_beat[bid] = pos
+
+    for pos, beat in enumerate(beats, start=1):
         primary_pages: set[int] = set()
         for bid in beat.primary_block_ids:
             if bid not in registry:
@@ -306,7 +328,6 @@ def validate_teaching_beats(
                 page_num, _ = registry[bid]
                 primary_pages.add(page_num)
                 covered_primary_ids.add(bid)
-                seen_blocks.add(bid)
 
         if len(primary_pages) > 1:
             mixed_page_beats.append(beat.beat_number)
@@ -315,7 +336,7 @@ def validate_teaching_beats(
             if dep_id not in registry:
                 if dep_id not in phantom_ids:
                     phantom_ids.append(dep_id)
-            elif dep_id not in seen_blocks:
+            elif dep_id in earliest_primary_beat and earliest_primary_beat[dep_id] > pos:
                 forward_errors.append((beat.beat_number, dep_id))
 
     uncovered_core = [
@@ -354,14 +375,19 @@ def count_words(text: str) -> int:
     return len(text.split())
 
 
-def extract_numeric_tokens(text: str) -> list[str]:
-    """Extract numeric tokens from prose while ignoring structural references like 'Page 1'."""
-    cleaned = _STRUCTURAL_NUMBER_RE.sub(" ", text)
-    cleaned = _ORDINAL_RE.sub(" ", cleaned)
+def extract_numeric_tokens(text: str, *, strip_structural: bool = True) -> list[str]:
+    """Extract numeric literals and variable coefficients while preserving minus signs."""
+    cleaned = text
+    if strip_structural:
+        cleaned = _STRUCTURAL_NUMBER_RE.sub(" ", cleaned)
+        cleaned = _ORDINAL_RE.sub(" ", cleaned)
+    cleaned = _UNSPACED_MINUS_RE.sub(" -", cleaned)
+
     seen: list[str] = []
-    for match in _NUMBER_TOKEN_RE.findall(cleaned):
-        if match not in seen:
-            seen.append(match)
+    for regex in (_STANDALONE_NUMBER_RE, _COEFF_NUMBER_RE):
+        for match in regex.findall(cleaned):
+            if match not in seen:
+                seen.append(match)
     return seen
 
 
@@ -377,17 +403,15 @@ def validate_walkthrough_step(
     brevity_ok = words <= max_words
 
     grounded_blob = "\n".join(grounded_texts)
-    grounded_nums = set(_NUMBER_TOKEN_RE.findall(grounded_blob))
-    # Also allow positive magnitude if negative appears (e.g. "-3" grounds both "-3" and "3")
-    for num in list(grounded_nums):
-        if num.startswith("-"):
-            grounded_nums.add(num[1:])
+    grounded_nums = set(extract_numeric_tokens(grounded_blob, strip_structural=False))
 
+    combined_step_text = " ".join(
+        part for part in (step.explanation, step.visual_callout, step.why_this_matters) if part
+    )
     ungrounded: list[str] = []
-    if grounded_nums:
-        for token in extract_numeric_tokens(step.explanation):
-            if token not in grounded_nums:
-                ungrounded.append(token)
+    for token in extract_numeric_tokens(combined_step_text, strip_structural=True):
+        if token not in grounded_nums and token not in ungrounded:
+            ungrounded.append(token)
 
     passed = brevity_ok and len(ungrounded) == 0
     return Gate4Report(

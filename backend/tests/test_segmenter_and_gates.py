@@ -21,10 +21,11 @@ from app.services.gateway import LLMGateway
 from app.services.segmenter import (
     PageLayoutDraft,
     RawDetectedBlock,
+    _crop_display_region,
     segment_page,
     segment_session,
 )
-from app.services.session_store import load_session
+from app.services.session_store import load_session, session_dir_for
 
 
 def _make_settings(tmp_path: Path, *, min_ink_coverage: float = 0.85) -> Settings:
@@ -93,17 +94,33 @@ def test_geometry_and_spatial_anchors() -> None:
 
 def test_normalize_and_filter_blocks_nms_and_ordering() -> None:
     raw = [
+        ("derivation_step", [705, 55, 945, 895], "Smaller duplicate first", False),
         ("table", [700, 50, 950, 900], "Simplex tableau", False),
-        ("derivation_step", [705, 55, 945, 895], "Duplicate box", False),  # high IoU -> suppressed
         ("margin_note", [10, 10, 15, 20], "Tiny dust", False),  # < 0.5% area -> dropped
-        ("problem_statement", [40, 60, 240, 780], "Minimize objective", False),
+        ("problem_statement", [40.2, 60.4, 240.1, 780.9], "Minimize objective", False),
+        ("matrix", [300, 50, 480, 450], "Coefficient matrix", False),
+        ("equation_block", [500, 50, 620, 600], "Dual equation", False),
     ]
     blocks = normalize_and_filter_blocks(raw, page_number=1)
-    assert [b.block_id for b in blocks] == ["P1_B1", "P1_B2"]
+    assert [b.block_id for b in blocks] == ["P1_B1", "P1_B2", "P1_B3", "P1_B4"]
     assert blocks[0].type == "problem_statement"
-    assert blocks[0].spatial_anchor == "top-center"
-    assert blocks[1].type == "table"
-    assert blocks[1].needs_hires_read is True
+    assert blocks[0].box == [40, 60, 240, 781]
+    assert blocks[1].type == "matrix" and blocks[1].needs_hires_read is True
+    assert blocks[2].type == "equation_block" and blocks[2].needs_hires_read is True
+    assert blocks[3].type == "table" and blocks[3].needs_hires_read is True
+
+
+def test_session_dir_for_blocks_windows_drive_and_traversal(tmp_path: Path) -> None:
+    for bad_id in ("", ".", "..", "a/b", "a\\b", "C:evil", "D:foo", "sess:stream", "bad\x00id"):
+        with pytest.raises(ValueError):
+            session_dir_for(tmp_path, bad_id)
+    assert session_dir_for(tmp_path, "valid_sess-123") == tmp_path / "valid_sess-123"
+
+
+def test_edge_crop_near_bounds_stays_non_empty() -> None:
+    img = Image.new("RGB", (400, 400), (255, 255, 255))
+    edge_crop = _crop_display_region(img, [999, 999, 1000, 1000])
+    assert edge_crop.width >= 1 and edge_crop.height >= 1
 
 
 def test_ink_coverage_and_uncovered_cluster() -> None:
@@ -185,6 +202,9 @@ def test_segment_page_triggers_rescan_when_ink_missed(tmp_path: Path) -> None:
     assert len(updated_page.blocks) == 2
     assert updated_page.ink_coverage >= 0.95
     assert updated_page.blocks[1].type == "table"
+    # Verify projected rescan box landed inside the bottom region (y >= 650, x >= 100)
+    assert updated_page.blocks[1].box[0] >= 650
+    assert updated_page.blocks[1].box[2] >= 850
 
 
 @pytest.mark.parametrize("pages_count", [2])

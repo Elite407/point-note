@@ -27,6 +27,7 @@ from app.services.session_store import load_session
 from app.services.synthesizer import (
     AskDraft,
     StepDraft,
+    _truncate_to_words,
     answer_circle_question,
     synthesize_walkthrough,
 )
@@ -42,7 +43,12 @@ def _make_settings(tmp_path: Path) -> Settings:
     )
 
 
-def _build_two_page_session(settings: Settings, session_id: str = "sess-dual") -> SessionInfo:
+def _build_two_page_session(
+    settings: Settings,
+    session_id: str = "sess-dual",
+    *,
+    include_diagram: bool = False,
+) -> SessionInfo:
     s_dir = settings.sessions_dir / session_id
     s_dir.mkdir(parents=True, exist_ok=True)
     for page_num in (1, 2):
@@ -52,6 +58,36 @@ def _build_two_page_session(settings: Settings, session_id: str = "sess-dual") -
         img.save(s_dir / f"page_{page_num:03d}_display.png")
         img.save(s_dir / f"page_{page_num:03d}_hires.png")
 
+    p1_blocks = [
+        PageBlock(
+            block_id="P1_B1",
+            type="problem_statement",
+            box=[50, 60, 220, 780],
+            spatial_anchor="top-center",
+            brief_content="Minimize z = x1 + 4x2",
+            exact_content="Minimize z = x_1 + 4x_2",
+        ),
+        PageBlock(
+            block_id="P1_B2",
+            type="table",
+            box=[680, 50, 950, 880],
+            spatial_anchor="bottom-center",
+            brief_content="Initial simplex tableau",
+            exact_content="y_0 = [-3, -2], s_1 = -3",
+            needs_hires_read=True,
+        ),
+    ]
+    if include_diagram:
+        p1_blocks.append(
+            PageBlock(
+                block_id="P1_B3",
+                type="diagram",
+                box=[260, 100, 520, 500],
+                spatial_anchor="middle-left",
+                brief_content="Feasible region diagram",
+            )
+        )
+
     p1 = PageInfo(
         page_number=1,
         display_url=f"/static/sessions/{session_id}/page_001_display.png",
@@ -60,25 +96,7 @@ def _build_two_page_session(settings: Settings, session_id: str = "sess-dual") -
         height=1000,
         sharpness_score=800.0,
         ink_coverage=0.95,
-        blocks=[
-            PageBlock(
-                block_id="P1_B1",
-                type="problem_statement",
-                box=[50, 60, 220, 780],
-                spatial_anchor="top-center",
-                brief_content="Minimize z = x1 + 4x2",
-                exact_content="Minimize z = x_1 + 4x_2",
-            ),
-            PageBlock(
-                block_id="P1_B2",
-                type="table",
-                box=[680, 50, 950, 880],
-                spatial_anchor="bottom-center",
-                brief_content="Initial simplex tableau",
-                exact_content="y_0 = [-3, -2], s_1 = -3",
-                needs_hires_read=True,
-            ),
-        ],
+        blocks=p1_blocks,
     )
     p2 = PageInfo(
         page_number=2,
@@ -97,7 +115,15 @@ def _build_two_page_session(settings: Settings, session_id: str = "sess-dual") -
                 brief_content="Pick leaving variable s1 (-3) and ratio test",
                 exact_content="leaving = s_1 (-3), pivot ratio = 2",
                 needs_hires_read=True,
-            )
+            ),
+            PageBlock(
+                block_id="P2_B2",
+                type="margin_note",
+                box=[880, 880, 920, 940],
+                spatial_anchor="bottom-right",
+                brief_content="Small margin hint: sign flip",
+                exact_content="sign flip",
+            ),
         ],
     )
     return SessionInfo(
@@ -108,16 +134,20 @@ def _build_two_page_session(settings: Settings, session_id: str = "sess-dual") -
     )
 
 
-def test_gate3_rejects_phantom_uncovered_mixed_and_forward_beats(tmp_path: Path) -> None:
+def test_gate3_allows_context_dep_and_rejects_forward_phantom_mixed_and_empty(
+    tmp_path: Path,
+) -> None:
     settings = _make_settings(tmp_path)
     session = _build_two_page_session(settings)
 
+    # Beat 1 cites non-core P1_B1 (problem_statement) in dependency_block_ids without making
+    # P1_B1 a primary block — matches CORE_PIPELINE.md Beat 1 example and must pass!
     valid_beats = [
         TeachingBeat(
             beat_number=1,
-            title="Read initial problem and tableau",
-            primary_block_ids=["P1_B1", "P1_B2"],
-            dependency_block_ids=[],
+            title="Inspect initial tableau",
+            primary_block_ids=["P1_B2"],
+            dependency_block_ids=["P1_B1"],
             pedagogical_goal="Locate infeasible y_0 values",
         ),
         TeachingBeat(
@@ -130,27 +160,35 @@ def test_gate3_rejects_phantom_uncovered_mixed_and_forward_beats(tmp_path: Path)
     ]
     assert validate_teaching_beats(valid_beats, session.pages).passed is True
 
+    assert validate_teaching_beats([], session.pages).passed is False
+
     bad_beats = [
         TeachingBeat(
             beat_number=1,
             title="Mixed & phantom",
             primary_block_ids=["P1_B1", "P2_B1"],  # mixed pages!
-            dependency_block_ids=["P1_B2", "P99_FAKE"],  # forward + phantom!
+            dependency_block_ids=["P1_B2", "P99_FAKE"],  # forward (P1_B2 in Beat 2) + phantom!
             pedagogical_goal="Broken beat",
-        )
+        ),
+        TeachingBeat(
+            beat_number=2,
+            title="Late tableau",
+            primary_block_ids=["P1_B2"],
+            pedagogical_goal="Tableau here",
+        ),
     ]
     report = validate_teaching_beats(bad_beats, session.pages)
     assert report.passed is False
     assert "P99_FAKE" in report.phantom_ids
     assert 1 in report.mixed_page_beats
-    assert "P1_B2" in report.uncovered_core_block_ids
     assert (1, "P1_B2") in report.forward_dependency_errors
-    assert report.granularity_error is not None
 
 
-def test_plan_session_repairs_phantom_id_once(tmp_path: Path) -> None:
+def test_plan_session_repairs_phantom_id_once_and_attaches_labeled_thumbnails(
+    tmp_path: Path,
+) -> None:
     settings = _make_settings(tmp_path)
-    session = _build_two_page_session(settings)
+    session = _build_two_page_session(settings, include_diagram=True)
 
     attempts = 0
 
@@ -160,24 +198,25 @@ def test_plan_session_repairs_phantom_id_once(tmp_path: Path) -> None:
             def generate_content(**kwargs: object) -> object:
                 nonlocal attempts
                 attempts += 1
-                # Text-only since there are no diagram/arrow_annotation blocks
-                assert len(kwargs["contents"]) == 1
+                # Expect prompt + "Page 1 visual thumbnail:" + Image
+                assert len(kwargs["contents"]) == 3
+                assert "Page 1 visual thumbnail:" in str(kwargs["contents"][1])
                 if attempts == 1:
                     draft = PlanDraft(
                         topic_summary="Dual Simplex",
                         beats=[
                             TeachingBeat(
-                                beat_number=1,
+                                beat_number=2,
                                 title="Setup",
-                                primary_block_ids=["P1_B1", "P1_B2"],
+                                primary_block_ids=["P1_B2"],
                                 dependency_block_ids=["P1_PHANTOM"],
                                 pedagogical_goal="Setup tableau",
                             ),
                             TeachingBeat(
-                                beat_number=2,
+                                beat_number=1,
                                 title="Pivot",
                                 primary_block_ids=["P2_B1"],
-                                dependency_block_ids=["P1_B2"],
+                                dependency_block_ids=[],
                                 pedagogical_goal="Leave s1",
                             ),
                         ],
@@ -189,8 +228,8 @@ def test_plan_session_repairs_phantom_id_once(tmp_path: Path) -> None:
                             TeachingBeat(
                                 beat_number=1,
                                 title="Setup",
-                                primary_block_ids=["P1_B1", "P1_B2"],
-                                dependency_block_ids=[],
+                                primary_block_ids=["P1_B2"],
+                                dependency_block_ids=["P1_B1"],
                                 pedagogical_goal="Setup tableau",
                             ),
                             TeachingBeat(
@@ -222,12 +261,22 @@ def test_plan_session_repairs_phantom_id_once(tmp_path: Path) -> None:
     assert attempts == 2
     assert len(usages) == 2
     assert gate3.passed is True
-    assert len(planned.beats) == 2
+    assert [b.beat_number for b in planned.beats] == [1, 2]
     assert load_session(settings.sessions_dir, "sess-dual").topic_summary == "Dual Simplex"
 
 
-def test_plan_session_raises_when_repair_still_fails(tmp_path: Path) -> None:
+def test_plan_session_raises_when_repair_still_fails_or_no_blocks(tmp_path: Path) -> None:
     settings = _make_settings(tmp_path)
+    empty_session = SessionInfo(
+        session_id="sess-empty",
+        title="Empty",
+        pages=[],
+        created_at="2026-12-08T16:10:00Z",
+    )
+    gw_empty = LLMGateway(settings)
+    with pytest.raises(ValueError, match="at least one block"):
+        plan_session(empty_session, user_id="student-1", gateway=gw_empty, settings=settings)
+
     session = _build_two_page_session(settings)
 
     def fake_factory(_: str) -> object:
@@ -263,34 +312,51 @@ def test_plan_session_raises_when_repair_still_fails(tmp_path: Path) -> None:
         plan_session(session, user_id="student-1", gateway=gateway, settings=settings)
 
 
-def test_gate4_brevity_and_numeric_grounding() -> None:
+def test_gate4_brevity_sign_preservation_coefficients_and_empty_grounding() -> None:
     step_ok = WalkthroughStep(
         step_number=1,
         title="Pick leaving row",
         page_number=2,
         primary_boxes=[[120, 80, 420, 850]],
         spatial_cue="Page 2 (top-center)",
-        visual_callout="Look at Page 2 top-center",
-        explanation="In Step 1 on Page 2, pick s_1 because -3 is the most negative entry.",
+        visual_callout="Look at Page 2 top-center for 4x_2",
+        explanation="In Step 1 on Page 2, pick s_1 because -3 is most negative.",
     )
     r_ok = validate_walkthrough_step(
-        step_ok, tone="friend", grounded_texts=["y_0 = [-3, -2], s_1 = -3"]
+        step_ok, tone="friend", grounded_texts=["z = x_1 + 4x_2; y_0 = [-3, -2], s_1 = -3"]
     )
     assert r_ok.passed is True
 
-    long_words = " ".join(["word"] * 115)
-    step_bad = step_ok.model_copy(
-        update={"explanation": f"{long_words} and hallucinated number 999."}
+    # Dropping minus sign (-3 -> 3) must be caught!
+    step_sign_drop = step_ok.model_copy(
+        update={"explanation": "Pick s_1 because 3 is positive here."}
     )
-    r_bad = validate_walkthrough_step(
-        step_bad, tone="friend", grounded_texts=["y_0 = [-3, -2], s_1 = -3"]
+    r_sign = validate_walkthrough_step(
+        step_sign_drop, tone="friend", grounded_texts=["y_0 = [-3, -2]"]
     )
-    assert r_bad.passed is False
-    assert r_bad.brevity_ok is False
-    assert "999" in r_bad.ungrounded_numbers
+    assert r_sign.passed is False
+    assert "3" in r_sign.ungrounded_numbers
+
+    # Hallucinated coefficient (99x_2) and ungrounded callout number must be caught even on prose!
+    step_prose_halluc = step_ok.model_copy(
+        update={
+            "visual_callout": "Check value 77 here",
+            "explanation": "Notice 99x_2 on this prose slide.",
+        }
+    )
+    r_prose = validate_walkthrough_step(
+        step_prose_halluc, tone="friend", grounded_texts=["Pure prose without numbers"]
+    )
+    assert r_prose.passed is False
+    assert "99" in r_prose.ungrounded_numbers
+    assert "77" in r_prose.ungrounded_numbers
+
+    # Truncation preserves valid $...$ LaTeX balance
+    truncated = _truncate_to_words("Use $x_1 + 4x_2 = -3$ and then pivot carefully", 3)
+    assert truncated.count("$") % 2 == 0
 
 
-def test_synthesize_walkthrough_cross_page_and_cache(tmp_path: Path) -> None:
+def test_synthesize_walkthrough_cross_page_cache_and_gate4_failure(tmp_path: Path) -> None:
     settings = _make_settings(tmp_path)
     session = _build_two_page_session(settings).model_copy(
         update={
@@ -326,7 +392,6 @@ def test_synthesize_walkthrough_cross_page_and_cache(tmp_path: Path) -> None:
                 calls += 1
                 prompt_text = str(kwargs["contents"][0])
                 if "Beat 1" in prompt_text and "Previous draft" not in prompt_text:
-                    # Trigger Gate 4 repair on Beat 1 via >110 words
                     draft = StepDraft(
                         visual_callout="Look at bottom table",
                         explanation=" ".join(["word"] * 120),
@@ -335,9 +400,7 @@ def test_synthesize_walkthrough_cross_page_and_cache(tmp_path: Path) -> None:
                 else:
                     draft = StepDraft(
                         visual_callout="Check -3 in y_0",
-                        explanation=(
-                            "Look at the -3 in y_0: it is the most negative, so s_1 leaves."
-                        ),
+                        explanation="Look at the -3 in y_0: it is most negative, so s_1 leaves.",
                         why_this_matters="Next we compute ratios.",
                     )
                 return SimpleNamespace(
@@ -354,7 +417,7 @@ def test_synthesize_walkthrough_cross_page_and_cache(tmp_path: Path) -> None:
         return SimpleNamespace(models=_FakeModels())
 
     gateway = LLMGateway(settings, client_factory=fake_factory)
-    updated, variant, usages, reports = asyncio.run(
+    updated, variant, _, reports = asyncio.run(
         synthesize_walkthrough(
             session,
             tone="friend",
@@ -364,18 +427,15 @@ def test_synthesize_walkthrough_cross_page_and_cache(tmp_path: Path) -> None:
             settings=settings,
         )
     )
-    assert calls == 3  # Beat 1 initial + Beat 1 repair + Beat 2 initial
+    assert calls == 3
     assert len(variant.steps) == 2
-    assert all(r.brevity_ok for r in reports)
-    # Beat 1 dependency P1_B1 is on same page (Page 1) -> dependency_boxes populated
+    assert all(r.passed for r in reports)
     assert len(variant.steps[0].dependency_boxes) == 1
-    # Beat 2 dependency P1_B2 is on Page 1 while step is on Page 2 -> dependency_boxes empty,
-    # while dependency_refs retains the Page 1 reference for cross-page jump badges!
     assert variant.steps[1].dependency_boxes == []
     assert len(variant.steps[1].dependency_refs) == 1
     assert variant.steps[1].dependency_refs[0].page_number == 1
 
-    # Second call returns cached variant with 0 LLM calls
+    # Second call hits cache with 0 LLM calls
     _, cached_variant, cached_usages, _ = asyncio.run(
         synthesize_walkthrough(
             updated,
@@ -390,8 +450,45 @@ def test_synthesize_walkthrough_cross_page_and_cache(tmp_path: Path) -> None:
     assert cached_usages == []
     assert len(cached_variant.steps) == 2
 
+    # Unrepairable ungrounded number raises GateValidationError
+    def bad_num_factory(_: str) -> object:
+        class _BadModels:
+            @staticmethod
+            def generate_content(**kwargs: object) -> object:
+                return SimpleNamespace(
+                    parsed=StepDraft(
+                        visual_callout="Check bottom",
+                        explanation="Hallucinated 888 value.",
+                        why_this_matters="Broken",
+                    ),
+                    text=None,
+                    usage_metadata=SimpleNamespace(
+                        prompt_token_count=100,
+                        candidates_token_count=30,
+                        cached_content_token_count=0,
+                        total_token_count=130,
+                    ),
+                )
 
-def test_stage5_circle_and_ask_strips_phantom_ids(tmp_path: Path) -> None:
+        return SimpleNamespace(models=_BadModels())
+
+    bad_gw = LLMGateway(settings, client_factory=bad_num_factory)
+    with pytest.raises(GateValidationError, match="Gate 4 failed"):
+        asyncio.run(
+            synthesize_walkthrough(
+                session,
+                tone="friend",
+                language="english",
+                user_id="student-1",
+                gateway=bad_gw,
+                settings=settings,
+            )
+        )
+
+
+def test_stage5_circle_and_ask_dag_neighbors_containment_and_phantom_fallback(
+    tmp_path: Path,
+) -> None:
     settings = _make_settings(tmp_path)
     session = _build_two_page_session(settings).model_copy(
         update={
@@ -415,13 +512,23 @@ def test_stage5_circle_and_ask_strips_phantom_ids(tmp_path: Path) -> None:
         class _FakeModels:
             @staticmethod
             def generate_content(**kwargs: object) -> object:
-                # Should contain prompt + 15% crop + display page thumbnail
+                prompt_text = str(kwargs["contents"][0])
                 assert len(kwargs["contents"]) == 3
-                assert "P1_B2" in str(kwargs["contents"][0])  # DAG neighbor included!
+                # Non-tautological slice checking ONLY the DAG Neighbors JSON section!
+                dag_section = prompt_text.split("Connected Dependency DAG Neighbors:")[1].split(
+                    "Valid block_ids"
+                )[0]
+                assert "P1_B2" in dag_section
+                # Small margin_note P2_B2 [880, 880, 920, 940] enclosed in wide circle must match
+                matched_section = prompt_text.split("Matched Page Blocks:")[1].split(
+                    "Connected Dependency DAG Neighbors:"
+                )[0]
+                assert "P2_B2" in matched_section
+
                 draft = AskDraft(
                     answer="We pick s_1 because -3 in Page 1's bottom table is most negative.",
-                    spatial_cue="Page 2 (top-center)",
-                    reference_block_ids=["P2_B1", "P1_B2", "P99_PHANTOM"],
+                    spatial_cue="Page 2 (bottom-right)",
+                    reference_block_ids=["P99_ONLY_PHANTOM"],
                 )
                 return SimpleNamespace(
                     parsed=draft,
@@ -437,11 +544,12 @@ def test_stage5_circle_and_ask_strips_phantom_ids(tmp_path: Path) -> None:
         return SimpleNamespace(models=_FakeModels())
 
     gateway = LLMGateway(settings, client_factory=fake_factory)
+    # Broad circle enclosing both P2_B1 and tiny P2_B2; phantom-only LLM IDs fall back cleanly
     res, usages = answer_circle_question(
         session,
         AskRequest(
             page_number=2,
-            selected_box=[130, 90, 400, 820],
+            selected_box=[100, 60, 960, 960],
             question="Why did we pick s1?",
         ),
         user_id="student-1",
@@ -449,5 +557,15 @@ def test_stage5_circle_and_ask_strips_phantom_ids(tmp_path: Path) -> None:
         settings=settings,
     )
     assert len(usages) == 1
-    assert res.reference_block_ids == ["P2_B1", "P1_B2"]
-    assert all(ref.block_id != "P99_PHANTOM" for ref in res.highlight_boxes)
+    assert "P99_ONLY_PHANTOM" not in res.reference_block_ids
+    assert "P2_B1" in res.reference_block_ids
+    assert "P2_B2" in res.reference_block_ids
+
+    with pytest.raises(ValueError, match="Page 99"):
+        answer_circle_question(
+            session,
+            AskRequest(page_number=99, selected_box=[10, 10, 100, 100], question="Hello?"),
+            user_id="student-1",
+            gateway=gateway,
+            settings=settings,
+        )

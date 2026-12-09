@@ -7,7 +7,13 @@ from cryptography.fernet import Fernet
 from pydantic import BaseModel
 
 from app.config import Settings
-from app.db import get_connection, get_credit_usage, init_db, record_usage
+from app.db import (
+    get_connection,
+    get_credit_usage,
+    init_db,
+    record_usage,
+    void_request_charges,
+)
 from app.services.gateway import (
     LLMGateway,
     calculate_credits,
@@ -39,6 +45,7 @@ def test_mask_and_fernet_roundtrip() -> None:
     raw = "dummy-test-key-1234"
     assert mask_api_key(raw) == "dumm...1234"
     assert mask_api_key("short") == "****"
+    assert mask_api_key("nine12345678") == "****"  # < 16 chars masked conservatively
 
     fernet_key = Fernet.generate_key().decode("utf-8")
     encrypted = encrypt_byok_key(raw, fernet_key)
@@ -133,6 +140,25 @@ def test_sqlite_byok_and_credit_windows(tmp_path: Path) -> None:
         assert session_used == 3
         assert daily_used == 3
         assert weekly_used == 8
+
+        # Partial-failure rollback voids charges tied to request_id
+        record_usage(
+            conn,
+            user_id="student-1",
+            session_id="sess-fail",
+            request_id="req-fail-1",
+            stage="stage2",
+            key_mode="platform",
+            model="gemini-2.5-flash",
+            prompt_tokens=1000,
+            candidates_tokens=100,
+            cached_tokens=0,
+            credits_charged=4,
+            created_at=now,
+        )
+        void_request_charges(conn, "req-fail-1")
+        _, daily_after_void, _ = get_credit_usage(conn, "student-1", session_id="sess-a", now=now)
+        assert daily_after_void == 3
 
         delete_user_byok_key(conn, "student-1")
         assert get_saved_byok_hint(conn, "student-1") is None
