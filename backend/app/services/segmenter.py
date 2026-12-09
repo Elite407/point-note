@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import Settings
 from app.models.schemas import BlockType, PageInfo, SessionInfo, TokenUsage
@@ -22,8 +22,10 @@ PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "segmenter_pr
 class RawDetectedBlock(BaseModel):
     """Unvalidated block candidate emitted by the layout segmentation model."""
 
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     type: BlockType
-    box: list[int] = Field(min_length=4, max_length=4)
+    box: list[int | float] = Field(min_length=4, max_length=4)
     brief_content: str = Field(min_length=1)
     needs_hires_read: bool = False
 
@@ -38,7 +40,10 @@ def _load_segmenter_prompt() -> str:
     return PROMPT_PATH.read_text(encoding="utf-8").strip()
 
 
-def _map_crop_box_to_page(crop_box: list[int], parent_box: list[int]) -> list[int] | None:
+def _map_crop_box_to_page(
+    crop_box: list[int | float],
+    parent_box: list[int],
+) -> list[int] | None:
     """Project a 0..1000 box detected inside a cropped region back to full-page 0..1000."""
     clamped = clamp_box(crop_box)
     if clamped is None:
@@ -58,8 +63,8 @@ def _map_crop_box_to_page(crop_box: list[int], parent_box: list[int]) -> list[in
 
 def _crop_display_region(img: Image.Image, norm_box: list[int]) -> Image.Image:
     ymin, xmin, ymax, xmax = norm_box
-    left = max(0, round(xmin * img.width / 1000.0))
-    top = max(0, round(ymin * img.height / 1000.0))
+    left = min(max(0, img.width - 1), max(0, round(xmin * img.width / 1000.0)))
+    top = min(max(0, img.height - 1), max(0, round(ymin * img.height / 1000.0)))
     right = min(img.width, max(left + 1, round(xmax * img.width / 1000.0)))
     bottom = min(img.height, max(top + 1, round(ymax * img.height / 1000.0)))
     return img.crop((left, top, right, bottom))
@@ -73,8 +78,10 @@ def segment_page(
     gateway: LLMGateway,
     settings: Settings,
     header_byok_key: str | None = None,
+    max_rescans: int = 2,
+    request_id: str | None = None,
 ) -> tuple[PageInfo, list[TokenUsage]]:
-    """Run Stage 2 layout segmentation + Gate 2 Ink Coverage re-scan on a single page."""
+    """Run Stage 2 layout segmentation + Gate 2 Ink Coverage re-scan loop on one page."""
     s_dir = session_dir_for(settings.sessions_dir, session_id)
     display_path = s_dir / f"page_{page.page_number:03d}_display.png"
     mask_path = s_dir / f"page_{page.page_number:03d}_ink_mask.png"
@@ -86,51 +93,74 @@ def segment_page(
         display_img = raw_display.convert("RGB")
         ink_mask = np.array(raw_mask.convert("L"))
 
-    draft, usage, _ = gateway.generate(
-        user_id=user_id,
-        session_id=session_id,
-        stage="stage2_segment",
-        contents=[prompt, display_img],
-        header_byok_key=header_byok_key,
-        response_schema=PageLayoutDraft,
-        temperature=0.1,
-    )
-    usages.append(usage)
+    try:
+        draft, usage, _ = gateway.generate(
+            user_id=user_id,
+            session_id=session_id,
+            stage="stage2_segment",
+            contents=[prompt, display_img],
+            header_byok_key=header_byok_key,
+            response_schema=PageLayoutDraft,
+            temperature=0.1,
+            request_id=request_id,
+        )
+        usages.append(usage)
 
-    candidates: list[tuple[BlockType, list[int], str, bool]] = [
-        (b.type, b.box, b.brief_content, b.needs_hires_read) for b in draft.blocks
-    ]
-    blocks = normalize_and_filter_blocks(candidates, page_number=page.page_number)
-    coverage = compute_ink_coverage(ink_mask, [b.box for b in blocks])
+        candidates: list[tuple[BlockType, list[int | float], str, bool]] = [
+            (b.type, b.box, b.brief_content, b.needs_hires_read) for b in draft.blocks
+        ]
+        exempt_indices: set[int] = set()
+        blocks = normalize_and_filter_blocks(candidates, page_number=page.page_number)
+        coverage = compute_ink_coverage(ink_mask, [b.box for b in blocks])
 
-    if coverage < settings.min_ink_coverage:
-        cluster_box = find_largest_uncovered_cluster(ink_mask, [b.box for b in blocks])
-        if cluster_box is not None:
+        seen_clusters: set[tuple[int, int, int, int]] = set()
+        for _ in range(max(0, max_rescans)):
+            if coverage >= settings.min_ink_coverage:
+                break
+            cluster_box = find_largest_uncovered_cluster(ink_mask, [b.box for b in blocks])
+            if cluster_box is None:
+                break
+            cluster_key = tuple(cluster_box)
+            if cluster_key in seen_clusters:
+                break
+            seen_clusters.add(cluster_key)  # type: ignore[arg-type]
+
             cropped_img = _crop_display_region(display_img, cluster_box)
-            rescan_prompt = (
-                f"{prompt}\n\nThis is a cropped sub-region that may contain missed margin notes, "
-                "annotations, or equations. Segment everything visible inside this crop."
-            )
-            rescan_draft, rescan_usage, _ = gateway.generate(
-                user_id=user_id,
-                session_id=session_id,
-                stage="stage2_rescan",
-                contents=[rescan_prompt, cropped_img],
-                header_byok_key=header_byok_key,
-                response_schema=PageLayoutDraft,
-                temperature=0.1,
-            )
-            usages.append(rescan_usage)
+            try:
+                rescan_prompt = (
+                    f"{prompt}\n\nThis is a cropped sub-region that may contain missed margin "
+                    "notes, annotations, or equations. Segment everything visible inside this crop."
+                )
+                rescan_draft, rescan_usage, _ = gateway.generate(
+                    user_id=user_id,
+                    session_id=session_id,
+                    stage="stage2_rescan",
+                    contents=[rescan_prompt, cropped_img],
+                    header_byok_key=header_byok_key,
+                    response_schema=PageLayoutDraft,
+                    temperature=0.1,
+                    request_id=request_id,
+                )
+                usages.append(rescan_usage)
+            finally:
+                cropped_img.close()
 
             for item in rescan_draft.blocks:
                 projected = _map_crop_box_to_page(item.box, cluster_box)
                 if projected is not None:
+                    exempt_indices.add(len(candidates))
                     candidates.append(
                         (item.type, projected, item.brief_content, item.needs_hires_read)
                     )
 
-            blocks = normalize_and_filter_blocks(candidates, page_number=page.page_number)
+            blocks = normalize_and_filter_blocks(
+                candidates,
+                page_number=page.page_number,
+                exempt_min_area_indices=exempt_indices,
+            )
             coverage = compute_ink_coverage(ink_mask, [b.box for b in blocks])
+    finally:
+        display_img.close()
 
     updated_page = page.model_copy(update={"blocks": blocks, "ink_coverage": coverage})
     return updated_page, usages
@@ -144,6 +174,7 @@ async def segment_session(
     settings: Settings,
     header_byok_key: str | None = None,
     max_concurrency: int = 4,
+    request_id: str | None = None,
 ) -> tuple[SessionInfo, list[TokenUsage]]:
     """Run Stage 2 segmentation across all pages in parallel and persist session.json."""
     semaphore = asyncio.Semaphore(max(1, max_concurrency))
@@ -158,6 +189,7 @@ async def segment_session(
                 gateway=gateway,
                 settings=settings,
                 header_byok_key=header_byok_key,
+                request_id=request_id,
             )
 
     results = await asyncio.gather(*[_run_one(page) for page in session.pages])

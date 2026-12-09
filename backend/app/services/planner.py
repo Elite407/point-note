@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import Settings
 from app.models.schemas import PageInfo, SessionInfo, TeachingBeat, TokenUsage
@@ -17,6 +17,8 @@ VISUAL_THUMBNAIL_TYPES = {"diagram", "arrow_annotation"}
 
 class PlanDraft(BaseModel):
     """Structured Stage 3 Cross-Page Dependency DAG and TeachingBeat output."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     topic_summary: str = Field(min_length=1)
     beats: list[TeachingBeat] = Field(min_length=1)
@@ -50,21 +52,43 @@ def _serialize_registry(pages: list[PageInfo]) -> str:
 def _collect_visual_thumbnails(
     session: SessionInfo,
     settings: Settings,
-) -> list[Image.Image]:
-    """Attach display thumbnails only when diagram or arrow_annotation blocks exist."""
-    thumbnails: list[Image.Image] = []
+) -> list[tuple[int, Image.Image]]:
+    """Attach labeled display thumbnails only when diagram or arrow_annotation blocks exist."""
+    thumbnails: list[tuple[int, Image.Image]] = []
     s_dir = session_dir_for(settings.sessions_dir, session.session_id)
     for page in session.pages:
         if any(block.type in VISUAL_THUMBNAIL_TYPES for block in page.blocks):
             display_path = s_dir / f"page_{page.page_number:03d}_display.png"
             if display_path.exists():
                 with Image.open(display_path) as raw_img:
-                    thumbnails.append(raw_img.convert("RGB"))
+                    thumbnails.append((page.page_number, raw_img.convert("RGB")))
     return thumbnails
 
 
-def _renumber_beats(beats: list[TeachingBeat]) -> list[TeachingBeat]:
-    return [beat.model_copy(update={"beat_number": idx}) for idx, beat in enumerate(beats, 1)]
+def _normalize_beats(beats: list[TeachingBeat]) -> list[TeachingBeat]:
+    ordered = sorted(beats, key=lambda b: b.beat_number)
+    normalized: list[TeachingBeat] = []
+    for idx, beat in enumerate(ordered, start=1):
+        primary_unique = list(dict.fromkeys(beat.primary_block_ids))
+        dep_unique = list(dict.fromkeys(beat.dependency_block_ids))
+        normalized.append(
+            beat.model_copy(
+                update={
+                    "beat_number": idx,
+                    "primary_block_ids": primary_unique,
+                    "dependency_block_ids": dep_unique,
+                }
+            )
+        )
+    return normalized
+
+
+def _build_contents(prompt: str, thumbnails: list[tuple[int, Image.Image]]) -> list[Any]:
+    contents: list[Any] = [prompt]
+    for page_num, img in thumbnails:
+        contents.append(f"Page {page_num} visual thumbnail:")
+        contents.append(img)
+    return contents
 
 
 def plan_session(
@@ -74,6 +98,7 @@ def plan_session(
     gateway: LLMGateway,
     settings: Settings,
     header_byok_key: str | None = None,
+    request_id: str | None = None,
 ) -> tuple[SessionInfo, list[TokenUsage], Gate3Report]:
     """Run Stage 3 Cross-Page Dependency DAG planning + Gate 3 verification."""
     all_blocks = [block for page in session.pages for block in page.blocks]
@@ -84,53 +109,62 @@ def plan_session(
     registry_json = _serialize_registry(session.pages)
     prompt = f"{base_prompt}\n\nVerified Page Block Registry:\n{registry_json}"
     thumbnails = _collect_visual_thumbnails(session, settings)
-    contents: list[Any] = [prompt, *thumbnails]
 
-    usages: list[TokenUsage] = []
-    draft, usage, _ = gateway.generate(
-        user_id=user_id,
-        session_id=session.session_id,
-        stage="stage3_planner",
-        contents=contents,
-        header_byok_key=header_byok_key,
-        response_schema=PlanDraft,
-        temperature=0.1,
-    )
-    usages.append(usage)
-
-    beats = _renumber_beats(draft.beats)
-    report = validate_teaching_beats(beats, session.pages)
-
-    if not report.passed:
-        repair_prompt = (
-            f"{prompt}\n\n"
-            f"Previous draft JSON:\n{draft.model_dump_json(indent=2)}\n\n"
-            "Gate 3 verification failed with these errors:\n"
-            f"- {report.summary()}\n"
-            "Fix ALL errors strictly using only valid block_ids from the registry above."
-        )
-        repaired_draft, repair_usage, _ = gateway.generate(
+    try:
+        usages: list[TokenUsage] = []
+        draft, usage, _ = gateway.generate(
             user_id=user_id,
             session_id=session.session_id,
-            stage="stage3_planner_repair",
-            contents=[repair_prompt, *thumbnails],
+            stage="stage3_planner",
+            contents=_build_contents(prompt, thumbnails),
             header_byok_key=header_byok_key,
             response_schema=PlanDraft,
-            temperature=0.0,
+            temperature=0.1,
+            request_id=request_id,
         )
-        usages.append(repair_usage)
-        draft = repaired_draft
-        beats = _renumber_beats(draft.beats)
+        usages.append(usage)
+
+        beats = _normalize_beats(draft.beats)
         report = validate_teaching_beats(beats, session.pages)
 
-    if not report.passed:
-        raise GateValidationError(f"Gate 3 failed after repair: {report.summary()}")
+        if not report.passed:
+            renumbered_draft = draft.model_copy(update={"beats": beats})
+            repair_prompt = (
+                f"{prompt}\n\n"
+                f"Previous draft JSON:\n{renumbered_draft.model_dump_json(indent=2)}\n\n"
+                "Gate 3 verification failed with these errors:\n"
+                f"- {report.summary()}\n"
+                "Fix ALL errors strictly using only valid block_ids from the registry above."
+            )
+            repaired_draft, repair_usage, _ = gateway.generate(
+                user_id=user_id,
+                session_id=session.session_id,
+                stage="stage3_planner_repair",
+                contents=_build_contents(repair_prompt, thumbnails),
+                header_byok_key=header_byok_key,
+                response_schema=PlanDraft,
+                temperature=0.0,
+                request_id=request_id,
+            )
+            usages.append(repair_usage)
+            draft = repaired_draft
+            beats = _normalize_beats(draft.beats)
+            report = validate_teaching_beats(beats, session.pages)
 
-    updated_session = session.model_copy(
-        update={
-            "topic_summary": draft.topic_summary.strip(),
-            "beats": beats,
-        }
-    )
-    save_session(settings.sessions_dir, updated_session)
-    return updated_session, usages, report
+        if not report.passed:
+            raise GateValidationError(f"Gate 3 failed after repair: {report.summary()}")
+
+        updated_session = session.model_copy(
+            update={
+                "topic_summary": draft.topic_summary.strip(),
+                "beats": beats,
+            }
+        )
+        save_session(settings.sessions_dir, updated_session)
+        return updated_session, usages, report
+    finally:
+        for _, img in thumbnails:
+            try:
+                img.close()
+            except Exception:
+                pass

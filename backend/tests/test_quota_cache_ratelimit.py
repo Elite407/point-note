@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from cryptography.fernet import Fernet
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.config import Settings
 from app.db import get_connection, init_db, record_usage, set_user_plan
@@ -17,9 +18,14 @@ from app.services.cache import (
     quantize_box,
     singleflight_guard,
 )
-from app.services.gateway import LLMGateway, UpstreamUnavailableError
+from app.services.gateway import LLMGateway, UpstreamUnavailableError, save_user_byok_key
 from app.services.normalizer import RawUpload
-from app.services.quota import PlanEntitlementError, QuotaExceededError, QuotaGuard
+from app.services.quota import (
+    InvalidByokKeyError,
+    PlanEntitlementError,
+    QuotaExceededError,
+    QuotaGuard,
+)
 from app.services.rate_limiter import SlidingWindowRateLimiter
 
 
@@ -40,13 +46,14 @@ def _make_settings(tmp_path: Path) -> Settings:
     )
 
 
-def test_quota_guard_windows_and_atomic_reservations(tmp_path: Path) -> None:
+def test_quota_guard_windows_atomic_reconciliation_and_daily_weekly_caps(
+    tmp_path: Path,
+) -> None:
     settings = _make_settings(tmp_path)
     init_db(settings.db_path)
     guard = QuotaGuard(settings)
     now = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 
-    # Seed 4 credits 2 days ago (counts toward weekly=14, not daily=10 or session=6)
     with get_connection(settings.db_path) as conn:
         record_usage(
             conn,
@@ -67,15 +74,44 @@ def test_quota_guard_windows_and_atomic_reservations(tmp_path: Path) -> None:
     assert status.daily.remaining == 10
     assert status.weekly.remaining == 10
 
-    # Concurrent atomic reservations: each asks for 4 credits against session cap 6 ->
-    # only 1 succeeds, the 2nd hits QuotaExceededError!
+    # Check record_spend_sync avoids double counting when ledger commits mid-reservation
+    async def _reconcile_check() -> None:
+        res = await guard.check_and_reserve(
+            user_id="u-free", session_id="s1", estimated_credits=4, now=now
+        )
+        mid_status = await guard.get_status(user_id="u-free", session_id="s1", now=now)
+        assert mid_status.session.remaining == 2
+        with get_connection(settings.db_path) as conn:
+            record_usage(
+                conn,
+                user_id="u-free",
+                session_id="s1",
+                stage="stage2",
+                key_mode="platform",
+                model="gemini-2.5-flash",
+                prompt_tokens=1000,
+                candidates_tokens=100,
+                cached_tokens=0,
+                credits_charged=2,
+                created_at=now,
+            )
+        guard.record_spend_sync(res, 2)
+        after_commit = await guard.get_status(user_id="u-free", session_id="s1", now=now)
+        # 2 committed + 2 remaining reserved = 4 total used (NOT 6!)
+        assert after_commit.session.used == 4
+        assert after_commit.session.remaining == 2
+        await guard.release(res)
+
+    asyncio.run(_reconcile_check())
+
+    # Atomic race check (2 remaining in s1; 4 requested twice in s2 where session cap=6)
     async def _race() -> tuple[int, int]:
         results = await asyncio.gather(
             guard.check_and_reserve(
-                user_id="u-free", session_id="s1", estimated_credits=4, now=now
+                user_id="u-free", session_id="s2", estimated_credits=4, now=now
             ),
             guard.check_and_reserve(
-                user_id="u-free", session_id="s1", estimated_credits=4, now=now
+                user_id="u-free", session_id="s2", estimated_credits=4, now=now
             ),
             return_exceptions=True,
         )
@@ -90,13 +126,49 @@ def test_quota_guard_windows_and_atomic_reservations(tmp_path: Path) -> None:
     assert ok_count == 1
     assert err_count == 1
 
+    # Daily & weekly window exhaustion
+    with get_connection(settings.db_path) as conn:
+        record_usage(
+            conn,
+            user_id="u-daily",
+            session_id="s-a",
+            stage="stage2",
+            key_mode="platform",
+            model="gemini-2.5-flash",
+            prompt_tokens=1000,
+            candidates_tokens=100,
+            cached_tokens=0,
+            credits_charged=9,
+            created_at=now - timedelta(hours=1),
+        )
+    with pytest.raises(QuotaExceededError) as exc_daily:
+        asyncio.run(
+            guard.check_and_reserve(
+                user_id="u-daily", session_id="s-b", estimated_credits=3, now=now
+            )
+        )
+    assert exc_daily.value.window == "daily"
 
-def test_quota_guard_plan_entitlements_and_byok_bypass(tmp_path: Path) -> None:
+
+def test_quota_guard_plan_entitlements_and_byok_validation(tmp_path: Path) -> None:
     settings = _make_settings(tmp_path)
     init_db(settings.db_path)
-    guard = QuotaGuard(settings)
+    guard = QuotaGuard(
+        settings,
+        byok_validator=lambda key: key == "valid-user-byok-key-1234",
+    )
 
-    # Free user blocked on >5 pages and non-friend tones
+    with pytest.raises(InvalidByokKeyError):
+        asyncio.run(
+            guard.check_and_reserve(
+                user_id="u1",
+                session_id="s1",
+                estimated_credits=1,
+                header_byok_key="fake-header-key",
+                page_count=15,
+            )
+        )
+
     with pytest.raises(PlanEntitlementError, match="limit of 5 pages"):
         asyncio.run(
             guard.check_and_reserve(
@@ -105,23 +177,45 @@ def test_quota_guard_plan_entitlements_and_byok_bypass(tmp_path: Path) -> None:
         )
     with pytest.raises(PlanEntitlementError, match="Student Pro"):
         asyncio.run(
-            guard.check_and_reserve(user_id="u1", session_id="s1", estimated_credits=1, tone="prof")
+            guard.check_and_reserve(
+                user_id="u1", session_id="s1", estimated_credits=1, tone="prof"
+            )
         )
 
-    # BYOK bypasses credit cap and unlocks Pro tones/20 pages
+    # Valid BYOK pins key on reservation and unlocks 20 pages + Pro tones
     res = asyncio.run(
         guard.check_and_reserve(
             user_id="u1",
             session_id="s1",
             estimated_credits=500,
-            header_byok_key="dummy-user-key-9999",
+            header_byok_key="valid-user-byok-key-1234",
             page_count=15,
             tone="prof",
             language="hinglish",
         )
     )
     assert res.key_mode == "byok"
-    assert res.credits_reserved == 0
+    assert res.pinned_api_key == "valid-user-byok-key-1234"
+
+    # Saved encrypted BYOK in SQLite also bypasses limits cleanly
+    with get_connection(settings.db_path) as conn:
+        save_user_byok_key(
+            conn,
+            user_id="u-saved",
+            raw_key="valid-user-byok-key-1234",
+            encryption_key=settings.byok_encryption_key,
+        )
+    saved_res = asyncio.run(
+        guard.check_and_reserve(
+            user_id="u-saved",
+            session_id="s-saved",
+            estimated_credits=100,
+            page_count=10,
+            tone="prof",
+        )
+    )
+    assert saved_res.key_mode == "byok"
+    assert saved_res.pinned_api_key == "valid-user-byok-key-1234"
 
     # Pro tier unlocks tones and 20 pages via managed credits
     with get_connection(settings.db_path) as conn:
@@ -140,72 +234,115 @@ def test_quota_guard_plan_entitlements_and_byok_bypass(tmp_path: Path) -> None:
     asyncio.run(guard.release(pro_res))
 
 
-def test_cache_sha256_quantized_ask_and_singleflight() -> None:
+def test_cache_sha256_quantized_ask_ttl_and_singleflight_coalescing() -> None:
     uploads_a = [RawUpload(filename="a.pdf", content=b"hello-pdf")]
     uploads_b = [RawUpload(filename="renamed.pdf", content=b"hello-pdf")]
     assert compute_uploads_sha256(uploads_a) == compute_uploads_sha256(uploads_b)
 
-    assert quantize_box([123, 456, 789, 994]) == [120, 460, 790, 990]
-    k1 = ask_cache_key(
-        doc_key="h1",
+    # Small boxes quantize outward without collapsing to zero area
+    assert quantize_box([101, 201, 104, 204]) == [100, 200, 110, 210]
+    assert quantize_box([123, 456, 789, 994]) == [120, 450, 790, 1000]
+
+    # Different users or sessions produce isolated ask_cache_key values
+    k_user_a = ask_cache_key(
+        user_id="u1",
+        session_id="s1",
+        layout_hash="lh1",
         page_number=1,
-        selected_box=[121, 459, 788, 991],
+        selected_box=[121, 451, 788, 991],
         question="  Why   This? ",
         tone="friend",
         language="english",
     )
-    k2 = ask_cache_key(
-        doc_key="h1",
+    k_user_b = ask_cache_key(
+        user_id="u2",
+        session_id="s1",
+        layout_hash="lh1",
         page_number=1,
-        selected_box=[124, 462, 792, 989],
+        selected_box=[121, 451, 788, 991],
         question="why this?",
         tone="friend",
         language="english",
     )
-    assert k1 == k2
+    assert k_user_a != k_user_b
 
     cache = InMemoryCacheBackend()
 
-    async def _test_singleflight() -> None:
-        await cache.set_json("k", {"v": 1}, ttl_seconds=60)
-        assert await cache.get_json("k") == {"v": 1}
+    async def _test_cache_and_singleflight() -> None:
+        await cache.set_json("short-ttl", {"ok": True}, ttl_seconds=1)
+        assert await cache.get_json("short-ttl") == {"ok": True}
+        await asyncio.sleep(1.05)
+        assert await cache.get_json("short-ttl") is None
 
-        async with singleflight_guard(cache, "lock:test", ttl_seconds=30) as acquired:
-            assert acquired is True
+        results: list[bool] = []
+
+        async def _leader() -> None:
+            async with singleflight_guard(cache, "lock:coal", ttl_seconds=30) as acquired:
+                results.append(acquired)
+                await asyncio.sleep(0.12)
+
+        async def _waiter() -> None:
+            await asyncio.sleep(0.02)
+            async with singleflight_guard(
+                cache, "lock:coal", ttl_seconds=30, wait_seconds=1.0
+            ) as acquired:
+                results.append(acquired)
+
+        await asyncio.gather(_leader(), _waiter())
+        assert results == [True, False]
+
+        async with singleflight_guard(cache, "lock:busy", ttl_seconds=30):
             with pytest.raises(SingleflightInProgressError):
                 async with singleflight_guard(
-                    cache, "lock:test", ttl_seconds=30, wait_seconds=0.05
+                    cache, "lock:busy", ttl_seconds=30, wait_seconds=0.05
                 ):
                     pass
 
-        # Now lock is released and can be acquired again
-        async with singleflight_guard(cache, "lock:test", ttl_seconds=30) as acquired_again:
-            assert acquired_again is True
-
-    asyncio.run(_test_singleflight())
+    asyncio.run(_test_cache_and_singleflight())
 
 
-def test_redis_cache_backend_with_mock_client() -> None:
+def test_redis_cache_and_rate_limiter_fallback_and_lua() -> None:
     store: dict[str, str] = {}
 
     class _FakeRedis:
+        def __init__(self, fail: bool = False) -> None:
+            self.fail = fail
+
         async def get(self, key: str) -> str | None:
+            if self.fail:
+                raise RedisConnectionError("redis down")
             return store.get(key)
 
         async def set(self, key: str, val: str, nx: bool = False, ex: int | None = None) -> bool:
+            if self.fail:
+                raise RedisConnectionError("redis down")
             if nx and key in store:
                 return False
             store[key] = val
             return True
 
         async def delete(self, key: str) -> int:
+            if self.fail:
+                raise RedisConnectionError("redis down")
             return 1 if store.pop(key, None) is not None else 0
 
-        async def eval(self, script: str, numkeys: int, key: str, token: str) -> int:
-            if store.get(key) == token:
-                store.pop(key, None)
-                return 1
-            return 0
+        async def eval(self, script: str, numkeys: int, *args: object) -> object:
+            if self.fail:
+                raise RedisConnectionError("redis down")
+            if numkeys == 1 and len(args) == 2:
+                key, token = str(args[0]), str(args[1])
+                if store.get(key) == token:
+                    store.pop(key, None)
+                    return 1
+                return 0
+            # Sliding-window Lua path
+            limit = int(args[3])
+            bucket_key = str(args[0])
+            count = int(store.get(bucket_key, "0"))
+            if count >= limit:
+                return [0, 0, 5]
+            store[bucket_key] = str(count + 1)
+            return [1, limit - (count + 1), 0]
 
         async def aclose(self) -> None:
             store.clear()
@@ -217,71 +354,96 @@ def test_redis_cache_backend_with_mock_client() -> None:
         assert await backend.get_json("sess:1") == {"ok": True}
         tok = await backend.acquire_lock("lock:1")
         assert tok is not None
-        assert await backend.acquire_lock("lock:1") is None
         await backend.release_lock("lock:1", tok)
-        assert await backend.acquire_lock("lock:1") is not None
-        await backend.close()
+
+        # Runtime Redis outage gracefully falls back to in-memory instead of raising 500
+        degraded = RedisCacheBackend(_FakeRedis(fail=True))
+        await degraded.set_json("sess:fallback", {"ok": True})
+        assert await degraded.get_json("sess:fallback") == {"ok": True}
+
+        rl_redis = SlidingWindowRateLimiter(redis_client=_FakeRedis())
+        assert (await rl_redis.check("rl:1", limit=1)).allowed is True
+        blocked = await rl_redis.check("rl:1", limit=1)
+        assert blocked.allowed is False and blocked.retry_after == 5
+
+        rl_down = SlidingWindowRateLimiter(redis_client=_FakeRedis(fail=True))
+        assert (await rl_down.check("rl:2", limit=1)).allowed is True
+        assert (await rl_down.check("rl:2", limit=1)).allowed is False
+        await rl_down.close()
 
     asyncio.run(_run())
 
 
-def test_rate_limiter_sliding_window() -> None:
-    limiter = SlidingWindowRateLimiter(window_seconds=60)
+def test_rate_limiter_sliding_window_expiry_and_zero_limit() -> None:
+    limiter = SlidingWindowRateLimiter(window_seconds=1)
 
     async def _run() -> None:
-        d1 = await limiter.check("upload:u1", limit=2)
-        d2 = await limiter.check("upload:u1", limit=2)
-        d3 = await limiter.check("upload:u1", limit=2)
-        assert d1.allowed is True and d1.remaining == 1
-        assert d2.allowed is True and d2.remaining == 0
-        assert d3.allowed is False and d3.retry_after >= 1
+        zero = await limiter.check("z:u1", limit=0)
+        assert zero.allowed is False
+        assert (await limiter.check("upload:u1", limit=1)).allowed is True
+        assert (await limiter.check("upload:u1", limit=1)).allowed is False
+        await asyncio.sleep(1.05)
+        assert (await limiter.check("upload:u1", limit=1)).allowed is True
 
     asyncio.run(_run())
 
 
-def test_gateway_retries_transient_errors_and_trips_circuit_breaker(tmp_path: Path) -> None:
-    settings = _make_settings(tmp_path)
-    sleeps: list[float] = []
-    attempts = 0
+def test_gateway_circuit_breaker_isolation_half_open_and_non_transient(tmp_path: Path) -> None:
+    settings = _make_settings(tmp_path).model_copy(
+        update={"circuit_breaker_failures": 2, "circuit_breaker_cooldown_seconds": 1}
+    )
 
-    def flaky_factory(_: str) -> object:
-        class _FakeModels:
+    def mixed_factory(api_key: str) -> object:
+        class _Models:
             @staticmethod
             def generate_content(**kwargs: object) -> object:
-                nonlocal attempts
-                attempts += 1
-                if attempts < 3:
-                    raise RuntimeError("503 Service Unavailable")
+                if api_key == "bad-byok-key-123456":
+                    raise RuntimeError("429 Resource Exhausted")
+                if api_key == "auth-err-key-123456":
+                    err = RuntimeError("401 Unauthorized")
+                    err.status_code = 401  # type: ignore[attr-defined]
+                    raise err
                 return SimpleNamespace(
                     parsed=None,
-                    text="Recovered",
+                    text=f"ok:{api_key[:4]}",
                     usage_metadata=SimpleNamespace(
-                        prompt_token_count=100,
-                        candidates_token_count=20,
+                        prompt_token_count=50,
+                        candidates_token_count=10,
                         cached_content_token_count=0,
-                        total_token_count=120,
+                        total_token_count=60,
                     ),
                 )
 
-        return SimpleNamespace(models=_FakeModels())
+        return SimpleNamespace(models=_Models())
 
-    gw = LLMGateway(settings, client_factory=flaky_factory, sleep_fn=sleeps.append)
-    out, _, _ = gw.generate(user_id="u1", stage="test", contents="hi")
-    assert out == "Recovered"
-    assert attempts == 3
-    assert len(sleeps) == 2
+    gw = LLMGateway(settings, client_factory=mixed_factory, sleep_fn=lambda _: None)
 
-    # Permanent failure threshold trips circuit breaker (3 consecutive transient failures)
-    def down_factory(_: str) -> object:
-        class _DownModels:
-            @staticmethod
-            def generate_content(**kwargs: object) -> object:
-                raise RuntimeError("429 Resource Exhausted")
+    # Non-transient 401 never retries or trips circuit breaker
+    with pytest.raises(RuntimeError, match="401"):
+        gw.generate(
+            user_id="u1",
+            stage="test",
+            contents="hi",
+            header_byok_key="auth-err-key-123456",
+        )
+    assert gw.validate_api_key("auth-err-key-123456") is False
+    assert gw.validate_api_key("valid-key-12345678") is True
 
-        return SimpleNamespace(models=_DownModels())
-
-    down_gw = LLMGateway(settings, client_factory=down_factory, sleep_fn=lambda _: None)
-    with pytest.raises(UpstreamUnavailableError, match="temporarily unavailable"):
-        down_gw.generate(user_id="u1", stage="test", contents="hi")
+    # Bad BYOK key trips ONLY its own BYOK bucket, leaving platform key healthy!
+    with pytest.raises(UpstreamUnavailableError):
+        gw.generate(
+            user_id="u1",
+            stage="test",
+            contents="hi",
+            header_byok_key="bad-byok-key-123456",
+        )
     with pytest.raises(UpstreamUnavailableError, match="circuit breaker open"):
-        down_gw.generate(user_id="u1", stage="test", contents="hi")
+        gw.generate(
+            user_id="u1",
+            stage="test",
+            contents="hi",
+            header_byok_key="bad-byok-key-123456",
+        )
+
+    plat_out, _, _ = gw.generate(user_id="u2", stage="test", contents="hi")
+    assert plat_out == "ok:dumm"

@@ -20,6 +20,8 @@ def _make_settings(tmp_path: Path, **overrides: object) -> Settings:
     defaults: dict[str, object] = {
         "gemini_api_key": "dummy-platform-key-9999",
         "byok_encryption_key": Fernet.generate_key().decode("utf-8"),
+        "auth_secret": "test-hmac-secret-key-for-sessions",
+        "allow_dev_user_header": True,
         "data_dir": tmp_path / "data",
         "sessions_dir": tmp_path / "data" / "sessions",
         "db_path": tmp_path / "data" / "app.db",
@@ -27,7 +29,9 @@ def _make_settings(tmp_path: Path, **overrides: object) -> Settings:
         "free_weekly_credits": 60,
         "free_session_credits": 18,
         "upload_rate_limit_per_min": 5,
+        "walkthrough_rate_limit_per_min": 10,
         "ask_rate_limit_per_min": 3,
+        "validate_rate_limit_per_min": 5,
     }
     defaults.update(overrides)
     return Settings(**defaults)  # type: ignore[arg-type]
@@ -48,6 +52,8 @@ def _build_mock_gateway(settings: Settings, call_log: list[tuple[str, str]]) -> 
         class _FakeModels:
             @staticmethod
             def generate_content(**kwargs: object) -> object:
+                contents = kwargs["contents"]
+                prompt_text = contents[0] if isinstance(contents, list) else str(contents)
                 schema = kwargs["config"].response_schema
 
                 if schema is PageLayoutDraft:
@@ -96,11 +102,18 @@ def _build_mock_gateway(settings: Settings, call_log: list[tuple[str, str]]) -> 
                     )
                 elif schema is StepDraft:
                     call_log.append(("synth", api_key))
-                    parsed = StepDraft(
-                        visual_callout="Check the bottom table y_0 column",
-                        explanation="Pick -3 from y_0 because it is the most negative row.",
-                        why_this_matters="Sets our pivot row next.",
-                    )
+                    if "Beat 1:" in prompt_text:
+                        parsed = StepDraft(
+                            visual_callout="Look at top-center for x1 and 4x2",
+                            explanation="First identify the objective with x1 and 4x2.",
+                            why_this_matters="Next check the initial tableau.",
+                        )
+                    else:
+                        parsed = StepDraft(
+                            visual_callout="Check the bottom table y_0 column",
+                            explanation="Pick -3 from y_0 because it is the most negative row.",
+                            why_this_matters="Sets our pivot row next.",
+                        )
                 elif schema is AskDraft:
                     call_log.append(("ask", api_key))
                     parsed = AskDraft(
@@ -137,6 +150,7 @@ def test_end_to_end_session_walkthrough_ask_cache_and_static_l1(tmp_path: Path) 
     app = create_app(settings, gateway=gateway)
 
     with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
         png_bytes = _make_note_png()
 
         # 1. Upload notes (Stages 1 -> 2 -> 2.5)
@@ -149,34 +163,77 @@ def test_end_to_end_session_walkthrough_ask_cache_and_static_l1(tmp_path: Path) 
         assert res.status_code == 201
         session_payload = res.json()
         session_id = session_payload["session_id"]
-        assert len(session_payload["pages"]) == 1
+        assert session_payload["pages"][0]["hires_path"] == "page_001_hires.png"
         assert len(session_payload["pages"][0]["blocks"]) == 2
         assert (
             session_payload["pages"][0]["blocks"][1]["exact_content"]
             == "| y_0 |\n| -3 |\n| -2 |"
         )
-        assert len(call_log) == 2  # 1 segment + 1 transcribe
+        assert len(call_log) == 2
 
-        # 2. L1 static HTTP cache + ETag + path-safety check
+        # 2. L1 static HTTP cache (private) + ETag + path-safety + cross-user IDOR blocking
         img_url = session_payload["pages"][0]["display_url"]
-        img_resp = client.get(img_url)
+        img_resp = client.get(img_url, headers={"X-User-Id": "student-a"})
         assert img_resp.status_code == 200
+        assert "private" in img_resp.headers["cache-control"]
         assert "immutable" in img_resp.headers["cache-control"]
         etag = img_resp.headers["etag"]
-        assert client.get(img_url, headers={"If-None-Match": etag}).status_code == 304
-        assert client.get(f"/static/sessions/{session_id}/session.json").status_code == 404
+        assert (
+            client.get(
+                img_url,
+                headers={"X-User-Id": "student-a", "If-None-Match": etag},
+            ).status_code
+            == 304
+        )
+        assert (
+            client.get(
+                f"/static/sessions/{session_id}/page_001_hires.png",
+                headers={"X-User-Id": "student-a"},
+            ).status_code
+            == 404
+        )
+        assert (
+            client.get(
+                f"/static/sessions/{session_id}/session.json",
+                headers={"X-User-Id": "student-a"},
+            ).status_code
+            == 404
+        )
+        # Cross-user IDOR denied on image, session, and trace
+        assert client.get(img_url, headers={"X-User-Id": "student-b"}).status_code == 403
+        assert (
+            client.get(
+                f"/api/sessions/{session_id}",
+                headers={"X-User-Id": "student-b"},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.get(
+                f"/api/sessions/{session_id}/trace",
+                headers={"X-User-Id": "student-b"},
+            ).status_code
+            == 403
+        )
 
-        # 3. SHA-256 duplicate upload skips Stage 2 & 2.5 (0 LLM calls)
+        # 3. SHA-256 duplicate upload clones blocks/exact_content and spends 0 credits
         dup_res = client.post(
             "/api/sessions",
             files={"files": ("dual_copy.png", png_bytes, "image/png")},
             headers={"X-User-Id": "student-b"},
         )
         assert dup_res.status_code == 201
-        dup_id = dup_res.json()["session_id"]
+        dup_data = dup_res.json()
+        dup_id = dup_data["session_id"]
         assert len(call_log) == 2
-        dup_trace = client.get(f"/api/sessions/{dup_id}/trace").json()
+        assert len(dup_data["pages"][0]["blocks"]) == 2
+        assert dup_data["pages"][0]["blocks"][1]["exact_content"] == "| y_0 |\n| -3 |\n| -2 |"
+        dup_trace = client.get(
+            f"/api/sessions/{dup_id}/trace", headers={"X-User-Id": "student-b"}
+        ).json()
         assert dup_trace["events"][1]["cache_hit"] is True
+        b_quota = client.get("/api/quota", headers={"X-User-Id": "student-b"}).json()
+        assert b_quota["daily"]["used"] == 0
 
         # 4. Generate walkthrough (Stages 3 + 4) + 0-credit cache replay
         wk = client.post(
@@ -184,8 +241,7 @@ def test_end_to_end_session_walkthrough_ask_cache_and_static_l1(tmp_path: Path) 
             headers={"X-User-Id": "student-a"},
         )
         assert wk.status_code == 200
-        steps = wk.json()["steps"]
-        assert len(steps) == 2
+        assert len(wk.json()["steps"]) == 2
         calls_after_wk = len(call_log)
 
         wk_cached = client.post(
@@ -195,12 +251,28 @@ def test_end_to_end_session_walkthrough_ask_cache_and_static_l1(tmp_path: Path) 
         assert wk_cached.status_code == 200
         assert len(call_log) == calls_after_wk
 
-        # 5. Free user blocked from Prof tone without BYOK
-        prof_denied = client.post(
-            f"/api/sessions/{session_id}/walkthrough?tone=prof&language=english",
-            headers={"X-User-Id": "student-a"},
+        # 5. Free user blocked from Prof/Hinglish without valid BYOK; fake BYOK returns 401
+        assert (
+            client.post(
+                f"/api/sessions/{session_id}/walkthrough?tone=prof&language=english",
+                headers={"X-User-Id": "student-a"},
+            ).status_code
+            == 403
         )
-        assert prof_denied.status_code == 403
+        assert (
+            client.post(
+                f"/api/sessions/{session_id}/walkthrough?tone=friend&language=hinglish",
+                headers={"X-User-Id": "student-a"},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                f"/api/sessions/{session_id}/walkthrough?tone=prof&language=english",
+                headers={"X-User-Id": "student-a", "X-User-Gemini-Key": "bad-user-key"},
+            ).status_code
+            == 401
+        )
 
         # 6. Circle & Ask + quantized cache + rate limit (3/min)
         ask_payload = {
@@ -214,11 +286,9 @@ def test_end_to_end_session_walkthrough_ask_cache_and_static_l1(tmp_path: Path) 
             headers={"X-User-Id": "student-a"},
         )
         assert ask_res.status_code == 200
-        ask_data = ask_res.json()
-        assert ask_data["reference_block_ids"] == ["P1_B2"]
+        assert ask_res.json()["reference_block_ids"] == ["P1_B2"]
         calls_before_cache_ask = len(call_log)
 
-        # Quantized duplicate box hits cache (0 LLM calls)
         ask_cached = client.post(
             f"/api/sessions/{session_id}/ask",
             json={**ask_payload, "selected_box": [682, 92, 948, 899]},
@@ -227,7 +297,6 @@ def test_end_to_end_session_walkthrough_ask_cache_and_static_l1(tmp_path: Path) 
         assert ask_cached.status_code == 200
         assert len(call_log) == calls_before_cache_ask
 
-        # Exceed ask_rate_limit_per_min=3 -> 429 + Retry-After
         assert (
             client.post(
                 f"/api/sessions/{session_id}/ask",
@@ -243,22 +312,53 @@ def test_end_to_end_session_walkthrough_ask_cache_and_static_l1(tmp_path: Path) 
         )
         assert limited.status_code == 429
         assert "retry-after" in limited.headers
+        assert "x-ratelimit-remaining" in limited.headers
+        assert limited.json()["detail"]["error"] == "rate_limit_exceeded"
 
-        # 7. Trace, sessions list, and quota check
-        assert len(client.get("/api/sessions").json()) == 2
-        assert client.get(f"/api/sessions/{session_id}").status_code == 200
-        trace = client.get(f"/api/sessions/{session_id}/trace").json()
+        # 7. Owner-scoped sessions list, trace & quota
+        a_sessions = client.get("/api/sessions", headers={"X-User-Id": "student-a"}).json()
+        assert len(a_sessions) == 1 and a_sessions[0]["session_id"] == session_id
+        assert (
+            client.get(
+                f"/api/sessions/{session_id}", headers={"X-User-Id": "student-a"}
+            ).status_code
+            == 200
+        )
+        trace = client.get(
+            f"/api/sessions/{session_id}/trace", headers={"X-User-Id": "student-a"}
+        ).json()
         assert len(trace["events"]) >= 5
         quota = client.get(
-            f"/api/quota?session_id={session_id}",
-            headers={"X-User-Id": "student-a"},
+            f"/api/quota?session_id={session_id}", headers={"X-User-Id": "student-a"}
         )
         assert quota.status_code == 200
         assert quota.json()["daily"]["used"] > 0
 
 
+def test_signed_auth_session_prevents_header_spoofing(tmp_path: Path) -> None:
+    settings = _make_settings(tmp_path, allow_dev_user_header=False)
+    gateway = _build_mock_gateway(settings, [])
+    app = create_app(settings, gateway=gateway)
+
+    with TestClient(app) as client:
+        # Unauthenticated requests and raw X-User-Id are rejected with 401
+        assert client.get("/api/quota", headers={"X-User-Id": "victim"}).status_code == 401
+        assert client.get("/api/sessions").status_code == 401
+
+        auth_res = client.post("/api/auth/session")
+        assert auth_res.status_code == 200
+        auth_data = auth_res.json()
+        assert auth_data["authenticated"] is True
+        assert auth_data["user_id"].startswith("u_")
+
+        # Cookie allows authenticated quota & session calls
+        quota_res = client.get("/api/quota")
+        assert quota_res.status_code == 200
+        assert quota_res.json()["user_id"] == auth_data["user_id"]
+
+
 def test_async_upload_sse_byok_validation_and_quota_exhaustion(tmp_path: Path) -> None:
-    settings = _make_settings(tmp_path, free_daily_credits=1)
+    settings = _make_settings(tmp_path, free_daily_credits=0)
     call_log: list[tuple[str, str]] = []
     gateway = _build_mock_gateway(settings, call_log)
     app = create_app(settings, gateway=gateway)
@@ -266,7 +366,7 @@ def test_async_upload_sse_byok_validation_and_quota_exhaustion(tmp_path: Path) -
     with TestClient(app) as client:
         png_bytes = _make_note_png()
 
-        # 1. Platform key blocked by tiny daily_credits=1 -> 402
+        # 1. Platform key blocked BEFORE Stage 1 when daily_credits=0 -> 402
         blocked = client.post(
             "/api/sessions",
             files={"files": ("note.png", png_bytes, "image/png")},
@@ -274,6 +374,7 @@ def test_async_upload_sse_byok_validation_and_quota_exhaustion(tmp_path: Path) -
         )
         assert blocked.status_code == 402
         assert blocked.json()["detail"]["error"] == "quota_exceeded"
+        assert client.get("/api/sessions", headers={"X-User-Id": "broke-student"}).json() == []
 
         # 2. Invalid BYOK key rejected cleanly
         bad_byok = client.post(
@@ -285,8 +386,15 @@ def test_async_upload_sse_byok_validation_and_quota_exhaustion(tmp_path: Path) -
         assert bad_byok.json()["valid"] is False
         assert bad_byok.json()["saved"] is False
 
-        # 3. Valid BYOK key validated & saved encrypted (never returned unmasked!)
+        # 3. Valid BYOK save=False works, then save=True encrypts without leaking raw key
         raw_user_key = "user-valid-secret-key-4321"
+        probe_only = client.post(
+            "/api/byok/validate",
+            json={"api_key": raw_user_key, "save": False},
+            headers={"X-User-Id": "broke-student"},
+        )
+        assert probe_only.status_code == 200 and probe_only.json()["saved"] is False
+
         good_byok = client.post(
             "/api/byok/validate",
             json={"api_key": raw_user_key, "save": True},
@@ -299,7 +407,13 @@ def test_async_upload_sse_byok_validation_and_quota_exhaustion(tmp_path: Path) -
         assert raw_user_key not in str(payload)
         assert payload["key_hint"] == "user...4321"
 
-        # 4. Now upload async_mode=true using saved BYOK -> 202 + SSE events!
+        # Active BYOK quota check shows unlimited credits and Pro tones
+        quota_byok = client.get("/api/quota", headers={"X-User-Id": "broke-student"}).json()
+        assert quota_byok["key_mode"] == "byok"
+        assert quota_byok["daily"]["limit"] is None
+        assert "prof" in quota_byok["allowed_tones"]
+
+        # 4. Async upload SSE emits stage progress and completed event
         accepted = client.post(
             "/api/sessions?async_mode=true",
             files={"files": ("note.png", png_bytes, "image/png")},
@@ -307,25 +421,77 @@ def test_async_upload_sse_byok_validation_and_quota_exhaustion(tmp_path: Path) -
         )
         assert accepted.status_code == 202
         job_data = accepted.json()
-        events_resp = client.get(f"/api/jobs/{job_data['job_id']}/events")
+        events_resp = client.get(
+            f"/api/jobs/{job_data['job_id']}/events",
+            headers={"X-User-Id": "broke-student"},
+        )
         assert events_resp.status_code == 200
+        assert "event: stage1_started" in events_resp.text
         assert "event: completed" in events_resp.text
 
         # Delete saved BYOK key cleanly
-        assert client.delete("/api/byok", headers={"X-User-Id": "broke-student"}).status_code == 200
+        assert (
+            client.delete("/api/byok", headers={"X-User-Id": "broke-student"}).status_code == 200
+        )
         quota_after = client.get("/api/quota", headers={"X-User-Id": "broke-student"}).json()
         assert quota_after["key_mode"] == "platform"
         assert quota_after["saved_byok_hint"] is None
 
 
-def test_upload_error_cases(tmp_path: Path) -> None:
-    settings = _make_settings(tmp_path)
+def test_upload_validation_size_limits_and_error_contracts(tmp_path: Path) -> None:
+    settings = _make_settings(
+        tmp_path,
+        max_file_bytes=512,
+        upload_rate_limit_per_min=3,
+    )
     app = create_app(settings, gateway=_build_mock_gateway(settings, []))
     with TestClient(app) as client:
-        bad_ext = client.post(
-            "/api/sessions",
-            files={"files": ("bad.docx", b"1234", "application/octet-stream")},
+        assert (
+            client.post(
+                "/api/sessions",
+                files={"files": ("bad.docx", b"1234", "application/octet-stream")},
+                headers={"X-User-Id": "u-err"},
+            ).status_code
+            == 400
         )
-        assert bad_ext.status_code == 400
-        assert client.get("/api/sessions/does-not-exist").status_code == 404
-        assert client.get("/api/jobs/does-not-exist/events").status_code == 404
+        assert (
+            client.post(
+                "/api/sessions",
+                files={"files": ("empty.png", b"", "image/png")},
+                headers={"X-User-Id": "u-err"},
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                "/api/sessions",
+                files={"files": ("big.png", b"x" * 1024, "image/png")},
+                headers={"X-User-Id": "u-err"},
+            ).status_code
+            == 413
+        )
+        # Upload rate limit = 2/min -> 4th upload attempt returns 429
+        too_fast = client.post(
+            "/api/sessions",
+            files={"files": ("empty2.png", b"", "image/png")},
+            headers={"X-User-Id": "u-err"},
+        )
+        assert too_fast.status_code == 429
+        assert "retry-after" in too_fast.headers
+
+        assert (
+            client.get("/api/sessions/does-not-exist", headers={"X-User-Id": "u-err"}).status_code
+            == 404
+        )
+        assert (
+            client.get(
+                "/api/sessions/C:evil/trace", headers={"X-User-Id": "u-err"}
+            ).status_code
+            == 400
+        )
+        assert (
+            client.get(
+                "/api/jobs/does-not-exist/events", headers={"X-User-Id": "u-err"}
+            ).status_code
+            == 404
+        )

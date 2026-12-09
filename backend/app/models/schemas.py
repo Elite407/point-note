@@ -111,6 +111,7 @@ class SessionInfo(BaseModel):
     """Complete persisted session state."""
 
     session_id: str = Field(min_length=1)
+    owner_user_id: str = ""
     title: str = Field(min_length=1)
     topic_summary: str = ""
     source_hash: str = ""
@@ -175,8 +176,16 @@ class TokenUsage(BaseModel):
 class ByokValidateRequest(BaseModel):
     """Request payload to validate (and optionally save encrypted) a user Gemini API key."""
 
-    api_key: str = Field(min_length=1)
+    api_key: str = Field(min_length=8, max_length=256)
     save: bool = False
+
+
+class AuthSessionResponse(BaseModel):
+    """Response returned when establishing an authenticated session cookie/token."""
+
+    user_id: str = Field(min_length=1)
+    authenticated: bool = True
+    token: str = Field(min_length=1)
 
 
 class ByokValidateResponse(BaseModel):

@@ -12,12 +12,12 @@ def _utc_now_iso(now: datetime | None = None) -> str:
 
 @contextmanager
 def get_connection(db_path: Path) -> Iterator[sqlite3.Connection]:
-    """Open a SQLite connection with foreign keys and Row factory enabled."""
+    """Open a SQLite connection with foreign keys, WAL-compatible busy wait, and Row factory."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path), timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA busy_timeout = 5000;")
+    conn.execute("PRAGMA busy_timeout = 30000;")
     try:
         yield conn
         conn.commit()
@@ -29,8 +29,11 @@ def get_connection(db_path: Path) -> Iterator[sqlite3.Connection]:
 
 
 def init_db(db_path: Path) -> None:
-    """Create SQLite tables and indexes if they do not exist."""
+    """Create SQLite tables, indexes, and enable WAL mode if not already initialized."""
     with get_connection(db_path) as conn:
+        if str(db_path) != ":memory:":
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -51,6 +54,7 @@ def init_db(db_path: Path) -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id TEXT NOT NULL,
                 session_id TEXT,
+                request_id TEXT,
                 stage TEXT NOT NULL,
                 key_mode TEXT NOT NULL,
                 model TEXT NOT NULL,
@@ -69,6 +73,25 @@ def init_db(db_path: Path) -> None:
                 ON usage_ledger (user_id, session_id, created_at);
             """
         )
+        cols = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(usage_ledger)").fetchall()
+        }
+        if "request_id" not in cols:
+            conn.execute("ALTER TABLE usage_ledger ADD COLUMN request_id TEXT;")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_usage_request_id ON usage_ledger (request_id);"
+        )
+
+
+def get_user_plan_readonly(
+    conn: sqlite3.Connection,
+    user_id: str,
+    default_plan: str = "free",
+) -> str:
+    """Read a user's active plan tier without writing to SQLite."""
+    row = conn.execute("SELECT plan FROM users WHERE id = ?", (user_id,)).fetchone()
+    return str(row["plan"]) if row is not None else default_plan
 
 
 def ensure_user(conn: sqlite3.Connection, user_id: str, default_plan: str = "free") -> str:
@@ -105,6 +128,7 @@ def record_usage(
     candidates_tokens: int,
     cached_tokens: int,
     credits_charged: int,
+    request_id: str | None = None,
     created_at: datetime | None = None,
 ) -> None:
     """Insert an immutable usage record into usage_ledger."""
@@ -112,14 +136,15 @@ def record_usage(
     conn.execute(
         """
         INSERT INTO usage_ledger (
-            user_id, session_id, stage, key_mode, model,
+            user_id, session_id, request_id, stage, key_mode, model,
             prompt_tokens, candidates_tokens, cached_tokens, credits_charged, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             user_id,
             session_id,
+            request_id,
             stage,
             key_mode,
             model,
@@ -129,6 +154,16 @@ def record_usage(
             credits_charged,
             _utc_now_iso(created_at),
         ),
+    )
+
+
+def void_request_charges(conn: sqlite3.Connection, request_id: str) -> None:
+    """Zero out platform credits for a failed pipeline request whose artifacts were rolled back."""
+    if not request_id:
+        return
+    conn.execute(
+        "UPDATE usage_ledger SET credits_charged = 0 WHERE request_id = ?",
+        (request_id,),
     )
 
 

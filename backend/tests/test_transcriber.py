@@ -77,8 +77,40 @@ def test_should_transcribe_block_filters_prose_vs_math() -> None:
         brief_content="Simplex tableau",
         needs_hires_read=False,
     )
-    flagged_diagram = PageBlock(
+    matrix_block = PageBlock(
         block_id="P1_B3",
+        type="matrix",
+        box=[100, 100, 300, 400],
+        spatial_anchor="top-left",
+        brief_content="Matrix A",
+        needs_hires_read=False,
+    )
+    eq_block = PageBlock(
+        block_id="P1_B4",
+        type="equation_block",
+        box=[320, 100, 400, 600],
+        spatial_anchor="middle-center",
+        brief_content="x_1 + 2x_2 = 3",
+        needs_hires_read=False,
+    )
+    deriv_block = PageBlock(
+        block_id="P1_B5",
+        type="derivation_step",
+        box=[420, 100, 500, 600],
+        spatial_anchor="middle-center",
+        brief_content="Step 1 derivation",
+        needs_hires_read=False,
+    )
+    unflagged_diagram = PageBlock(
+        block_id="P1_B6",
+        type="diagram",
+        box=[200, 100, 500, 700],
+        spatial_anchor="middle-center",
+        brief_content="Plain block diagram",
+        needs_hires_read=False,
+    )
+    flagged_diagram = PageBlock(
+        block_id="P1_B7",
         type="diagram",
         box=[200, 100, 500, 700],
         spatial_anchor="middle-center",
@@ -87,6 +119,10 @@ def test_should_transcribe_block_filters_prose_vs_math() -> None:
     )
     assert should_transcribe_block(title_block) is False
     assert should_transcribe_block(table_block) is True
+    assert should_transcribe_block(matrix_block) is True
+    assert should_transcribe_block(eq_block) is True
+    assert should_transcribe_block(deriv_block) is True
+    assert should_transcribe_block(unflagged_diagram) is False
     assert should_transcribe_block(flagged_diagram) is True
 
 
@@ -163,13 +199,16 @@ def test_transcribe_session_populates_exact_content_and_persists(tmp_path: Path)
     )
 
     seen_prompts: list[str] = []
+    seen_sizes: list[tuple[int, int]] = []
 
     def fake_factory(_: str) -> object:
         class _FakeModels:
             @staticmethod
             def generate_content(**kwargs: object) -> object:
                 prompt_text = str(kwargs["contents"][0])
+                crop_img = kwargs["contents"][1]
                 seen_prompts.append(prompt_text)
+                seen_sizes.append(crop_img.size)
                 if "P1_B2" in prompt_text:
                     text_out = "| y_B | y_0 |\n| s_1 | -3 |\n| s_2 | -2 |"
                 else:
@@ -194,6 +233,8 @@ def test_transcribe_session_populates_exact_content_and_persists(tmp_path: Path)
 
     assert len(usages) == 2
     assert len(seen_prompts) == 2
+    # Verify crops are scaled from 2000x2000 hires.png (not 1000x1000 display.png).
+    assert any(w > 1200 for w, _ in seen_sizes)
     assert updated.pages[0].blocks[0].exact_content is None
     assert "-3" in (updated.pages[0].blocks[1].exact_content or "")
     assert "-x_1 - 2x_2 + s_1 = -3" == updated.pages[0].blocks[2].exact_content
