@@ -3,13 +3,11 @@ import {
   AlertCircle,
   AlertTriangle,
   Bug,
-  Compass,
   Crosshair,
   Focus,
   Footprints,
   Maximize2,
   MessageCircleQuestion,
-  Plus,
   RotateCcw,
   X,
   ZoomIn,
@@ -26,6 +24,7 @@ import {
 import PageStrip from './components/PageStrip.jsx';
 import QuotaAndKeyModal from './components/QuotaAndKeyModal.jsx';
 import TopBar from './components/TopBar.jsx';
+import UploadDropzone from './components/UploadDropzone.jsx';
 
 const SIDEBAR_TABS = [
   { id: 'walkthrough', label: 'Walkthrough', icon: Footprints },
@@ -46,7 +45,6 @@ export default function App() {
   const [quotaLoading, setQuotaLoading] = useState(true);
   const [workspaceError, setWorkspaceError] = useState('');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [showNewNotesBanner, setShowNewNotesBanner] = useState(false);
 
   // Canvas toolbar state stubs (wired fully on Days 10-13)
   const [zoomPct, setZoomPct] = useState(100);
@@ -110,7 +108,6 @@ export default function App() {
       if (controller.signal.aborted) return;
       setActiveSession(loaded);
       setActivePageNumber(loaded.pages?.[0]?.page_number || 1);
-      setShowNewNotesBanner(false);
       await loadWorkspaceData(sessionId);
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -123,9 +120,17 @@ export default function App() {
     selectAbortRef.current?.abort();
     setActiveSession(null);
     setActivePageNumber(1);
-    setShowNewNotesBanner(true);
     setWorkspaceError('');
     void loadWorkspaceData(null);
+  }
+
+  async function handleSessionReady(createdSession) {
+    if (!createdSession) return;
+    setActiveSession(createdSession);
+    setActivePageNumber(createdSession.pages?.[0]?.page_number || 1);
+    setZoomPct(100);
+    setWorkspaceError('');
+    await loadWorkspaceData(createdSession.session_id);
   }
 
   const activePage =
@@ -261,36 +266,11 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <div className="w-full max-w-xl rounded-2xl border-2 border-dashed border-slate-300 bg-white/90 p-8 text-center shadow-xs space-y-4">
-                <div className="mx-auto h-12 w-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                  <Compass className="h-6 w-6" />
-                </div>
-                <div className="space-y-1.5">
-                  <h1 className="text-base font-semibold text-slate-900">
-                    Spatial Study Canvas Ready
-                  </h1>
-                  <p className="text-sm text-slate-500 max-w-md mx-auto">
-                    {showNewNotesBanner
-                      ? 'UploadDropzone arrives on Day 9 — connect handwritten photos, lecture PDFs, or PPTX slides to inspect grounded spots.'
-                      : 'Select a saved session from the top bar or start new notes to view dual-layer spotlights and Circle & Ask highlights.'}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-500">
-                  <span className="rounded-full bg-slate-100 px-3 py-1">68% NoteCanvas</span>
-                  <span className="rounded-full bg-slate-100 px-3 py-1">32% Tutor Sidebar</span>
-                  <span className="rounded-full bg-slate-100 px-3 py-1">BYOK &amp; Credit Guard</span>
-                </div>
-                <div>
-                  <button
-                    type="button"
-                    onClick={handleNewNotesClick}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>New Notes</span>
-                  </button>
-                </div>
-              </div>
+              <UploadDropzone
+                maxPagesPerSession={quota?.max_pages_per_session ?? 5}
+                onSessionReady={handleSessionReady}
+                onOpenSettings={() => setIsSettingsOpen(true)}
+              />
             )}
           </div>
 
