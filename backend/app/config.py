@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -10,7 +11,15 @@ class Settings(BaseSettings):
     """Application settings loaded from backend/.env and environment variables."""
 
     app_name: str = "PointNote"
-    debug: bool = True
+    debug: bool = False
+
+    # Auth & CORS
+    auth_secret: str = ""
+    allow_dev_user_header: bool = False
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
+    trusted_proxies: list[str] = Field(default_factory=list)
 
     # Gemini API & BYOK encryption
     gemini_api_key: str = ""
@@ -22,10 +31,14 @@ class Settings(BaseSettings):
     sessions_dir: Path = BACKEND_DIR / "data" / "sessions"
     db_path: Path = BACKEND_DIR / "data" / "app.db"
 
-    # Stage 1 & 2 pipeline thresholds
+    # Stage 1 & 2 pipeline thresholds & upload safety caps
     blur_threshold: float = 80.0
     min_ink_coverage: float = 0.85
     max_pages_per_session: int = 20
+    max_upload_files: int = 20
+    max_file_bytes: int = 25 * 1024 * 1024
+    max_total_upload_bytes: int = 50 * 1024 * 1024
+    max_image_pixels: int = 40_000_000
 
     # Plan credit quotas
     free_daily_credits: int = 15
@@ -36,6 +49,24 @@ class Settings(BaseSettings):
     pro_daily_credits: int = 120
     pro_weekly_credits: int = 600
     pro_session_credits: int = 60
+
+    # Redis cache & rate limiting (empty redis_url falls back to in-memory)
+    redis_url: str = ""
+    cache_ttl_seconds: int = 86400
+    singleflight_ttl_seconds: int = 60
+    singleflight_wait_seconds: float = 30.0
+
+    # Rate limits & bulkhead / resilience controls
+    upload_rate_limit_per_min: int = 3
+    walkthrough_rate_limit_per_min: int = 15
+    ask_rate_limit_per_min: int = 20
+    validate_rate_limit_per_min: int = 10
+    max_soffice_concurrent: int = 2
+    max_llm_concurrent: int = 4
+    llm_max_retries: int = 2
+    circuit_breaker_failures: int = 5
+    circuit_breaker_cooldown_seconds: int = 30
+    job_ttl_seconds: int = 3600
 
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_DIR / ".env"),

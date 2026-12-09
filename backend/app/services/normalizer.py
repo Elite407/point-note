@@ -1,4 +1,5 @@
 import io
+import logging
 import os
 import shutil
 import subprocess
@@ -18,6 +19,8 @@ from app.config import Settings
 from app.models.schemas import PageInfo, SessionInfo
 from app.services.session_store import save_session, session_dir_for
 
+logger = logging.getLogger(__name__)
+
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 PDF_EXTENSIONS = {".pdf"}
 SLIDE_EXTENSIONS = {".ppt", ".pptx"}
@@ -29,6 +32,7 @@ DISPLAY_MAX_EDGE_PHOTO = 1500
 DISPLAY_MAX_EDGE_TYPED = 1200
 HIRES_MAX_EDGE = 2400
 PDF_RENDER_DPI = 200
+DEFAULT_MAX_IMAGE_PIXELS = 40_000_000
 
 
 @dataclass(frozen=True)
@@ -76,10 +80,11 @@ def _to_clean_rgb(img: Image.Image) -> Image.Image:
         rgba = img.convert("RGBA")
         white_bg = Image.new("RGB", rgba.size, (255, 255, 255))
         white_bg.paste(rgba, mask=rgba.getchannel("A"))
+        rgba.close()
         return white_bg
     if img.mode != "RGB":
         return img.convert("RGB")
-    return img
+    return img.copy()
 
 
 def enhance_photo_contrast(img: Image.Image) -> Image.Image:
@@ -95,7 +100,7 @@ def enhance_photo_contrast(img: Image.Image) -> Image.Image:
 
 
 def compute_sharpness_score(img: Image.Image) -> float:
-    """Compute Laplacian variance on grayscale display image (higher means sharper)."""
+    """Compute Laplacian variance on grayscale image (higher means sharper)."""
     gray = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2GRAY)
     return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
@@ -117,10 +122,22 @@ def extract_ink_mask(img: Image.Image) -> Image.Image:
     return Image.fromarray(cleaned)
 
 
-def _render_pdf_bytes(pdf_bytes: bytes, max_pages: int) -> list[Image.Image]:
-    """Render PDF bytes into RGB Pillow images at PDF_RENDER_DPI."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+def _render_pdf_bytes(
+    pdf_bytes: bytes,
+    max_pages: int,
+    *,
+    filename: str = "document.pdf",
+    max_pixels: int = DEFAULT_MAX_IMAGE_PIXELS,
+) -> list[Image.Image]:
+    """Render PDF bytes into RGB Pillow images at PDF_RENDER_DPI with bomb bounds."""
     try:
+        doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    except Exception as exc:
+        raise ValueError(f"Invalid or corrupted PDF file {filename!r}.") from exc
+
+    try:
+        if doc.is_encrypted:
+            raise ValueError(f"Password-protected PDF {filename!r} is not supported.")
         if doc.page_count == 0:
             raise ValueError("Uploaded PDF has 0 pages.")
         if doc.page_count > max_pages:
@@ -130,7 +147,13 @@ def _render_pdf_bytes(pdf_bytes: bytes, max_pages: int) -> list[Image.Image]:
         zoom = PDF_RENDER_DPI / 72.0
         matrix = pymupdf.Matrix(zoom, zoom)
         pages: list[Image.Image] = []
-        for page in doc:
+        for idx, page in enumerate(doc, start=1):
+            est_w = max(1, int(page.rect.width * zoom))
+            est_h = max(1, int(page.rect.height * zoom))
+            if est_w * est_h > max_pixels:
+                raise ValueError(
+                    f"Page {idx} of {filename!r} exceeds maximum allowed pixel dimensions."
+                )
             pix = page.get_pixmap(matrix=matrix, alpha=False)
             pages.append(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
         return pages
@@ -139,7 +162,7 @@ def _render_pdf_bytes(pdf_bytes: bytes, max_pages: int) -> list[Image.Image]:
 
 
 def _convert_slides_to_pdf_bytes(filename: str, content: bytes) -> bytes:
-    """Convert .ppt/.pptx bytes to PDF bytes via LibreOffice headless."""
+    """Convert .ppt/.pptx bytes to PDF bytes via isolated LibreOffice headless."""
     soffice = find_soffice_executable()
     if not soffice:
         raise RuntimeError(
@@ -149,6 +172,8 @@ def _convert_slides_to_pdf_bytes(filename: str, content: bytes) -> bytes:
 
     with tempfile.TemporaryDirectory() as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
+        profile_dir = tmp_dir / "lo_profile"
+        profile_dir.mkdir(parents=True, exist_ok=True)
         safe_name = f"input{_extension_for(filename)}"
         src_path = tmp_dir / safe_name
         src_path.write_bytes(content)
@@ -158,6 +183,10 @@ def _convert_slides_to_pdf_bytes(filename: str, content: bytes) -> bytes:
                 [
                     soffice,
                     "--headless",
+                    "--norestore",
+                    "--nolockcheck",
+                    "--nodefault",
+                    f"-env:UserInstallation={profile_dir.as_uri()}",
                     "--convert-to",
                     "pdf",
                     str(src_path),
@@ -172,9 +201,12 @@ def _convert_slides_to_pdf_bytes(filename: str, content: bytes) -> bytes:
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError(f"Slide conversion timed out for {filename!r}.") from exc
         except subprocess.CalledProcessError as exc:
-            raise RuntimeError(
-                f"LibreOffice failed to convert {filename!r}: {exc.stderr or exc.stdout}"
-            ) from exc
+            logger.warning(
+                "LibreOffice conversion failed for %s: %s",
+                filename,
+                exc.stderr or exc.stdout,
+            )
+            raise RuntimeError(f"LibreOffice failed to convert {filename!r}.") from exc
 
         pdf_candidates = list(tmp_dir.glob("*.pdf"))
         if not pdf_candidates:
@@ -194,80 +226,129 @@ def normalize_uploads(
         raise ValueError("At least one note file must be uploaded.")
 
     page_limit = max_pages if max_pages is not None else settings.max_pages_per_session
+    max_pixels = getattr(settings, "max_image_pixels", DEFAULT_MAX_IMAGE_PIXELS)
     extracted: list[tuple[Image.Image, SourceKind]] = []
 
-    for upload in uploads:
-        ext = _extension_for(upload.filename)
-        if ext not in SUPPORTED_EXTENSIONS:
-            raise ValueError(
-                f"Unsupported file format {ext!r} for {upload.filename!r}. "
-                f"Supported: {sorted(SUPPORTED_EXTENSIONS)}"
+    try:
+        for upload in uploads:
+            ext = _extension_for(upload.filename)
+            if ext not in SUPPORTED_EXTENSIONS:
+                raise ValueError(
+                    f"Unsupported file format {ext!r} for {upload.filename!r}. "
+                    f"Supported: {sorted(SUPPORTED_EXTENSIONS)}"
+                )
+
+            if ext in IMAGE_EXTENSIONS:
+                if len(extracted) >= page_limit:
+                    raise ValueError(f"Upload exceeds session limit of {page_limit} pages.")
+                prev_limit = Image.MAX_IMAGE_PIXELS
+                Image.MAX_IMAGE_PIXELS = max_pixels
+                try:
+                    with Image.open(io.BytesIO(upload.content)) as raw_img:
+                        if raw_img.width * raw_img.height > max_pixels:
+                            raise ValueError(
+                                f"Image {upload.filename!r} exceeds maximum pixel dimensions."
+                            )
+                        oriented = ImageOps.exif_transpose(raw_img)
+                        clean_rgb = _to_clean_rgb(oriented)
+                        if oriented is not raw_img:
+                            oriented.close()
+                        cleaned = enhance_photo_contrast(clean_rgb)
+                        clean_rgb.close()
+                except ValueError:
+                    raise
+                except Exception as exc:
+                    raise ValueError(
+                        f"Invalid or corrupted image file {upload.filename!r}."
+                    ) from exc
+                finally:
+                    Image.MAX_IMAGE_PIXELS = prev_limit
+                extracted.append((cleaned, "photo"))
+            elif ext in PDF_EXTENSIONS:
+                remaining = page_limit - len(extracted)
+                if remaining <= 0:
+                    raise ValueError(f"Upload exceeds session limit of {page_limit} pages.")
+                for page_img in _render_pdf_bytes(
+                    upload.content,
+                    max_pages=remaining,
+                    filename=upload.filename,
+                    max_pixels=max_pixels,
+                ):
+                    extracted.append((page_img, "pdf"))
+            else:
+                remaining = page_limit - len(extracted)
+                if remaining <= 0:
+                    raise ValueError(f"Upload exceeds session limit of {page_limit} pages.")
+                pdf_bytes = _convert_slides_to_pdf_bytes(upload.filename, upload.content)
+                for page_img in _render_pdf_bytes(
+                    pdf_bytes,
+                    max_pages=remaining,
+                    filename=upload.filename,
+                    max_pixels=max_pixels,
+                ):
+                    extracted.append((page_img, "slides"))
+
+            if len(extracted) > page_limit:
+                raise ValueError(
+                    f"Total page count ({len(extracted)}) exceeds session limit "
+                    f"of {page_limit} pages."
+                )
+
+        s_dir = session_dir_for(settings.sessions_dir, session_id)
+        s_dir.mkdir(parents=True, exist_ok=True)
+
+        pages: list[PageInfo] = []
+        for idx, (page_img, source_kind) in enumerate(extracted, start=1):
+            hires_img = _resize_to_max_edge(page_img, HIRES_MAX_EDGE)
+            page_img.close()
+            display_max = (
+                DISPLAY_MAX_EDGE_PHOTO if source_kind == "photo" else DISPLAY_MAX_EDGE_TYPED
+            )
+            display_img = _resize_to_max_edge(hires_img, display_max)
+
+            # Compute Gate 1 Laplacian blur score on hires_img per CORE_PIPELINE.md.
+            sharpness = compute_sharpness_score(hires_img)
+            is_blurry = source_kind == "photo" and sharpness < settings.blur_threshold
+            ink_mask = extract_ink_mask(display_img)
+
+            display_name = f"page_{idx:03d}_display.png"
+            hires_name = f"page_{idx:03d}_hires.png"
+            mask_name = f"page_{idx:03d}_ink_mask.png"
+
+            display_path = s_dir / display_name
+            hires_path = s_dir / hires_name
+            mask_path = s_dir / mask_name
+
+            display_img.save(display_path, format="PNG")
+            hires_img.save(hires_path, format="PNG")
+            ink_mask.save(mask_path, format="PNG")
+
+            display_w, display_h = display_img.size
+            display_img.close()
+            hires_img.close()
+            ink_mask.close()
+
+            pages.append(
+                PageInfo(
+                    page_number=idx,
+                    display_url=f"/static/sessions/{session_id}/{display_name}",
+                    hires_path=str(hires_path),
+                    width=display_w,
+                    height=display_h,
+                    sharpness_score=round(sharpness, 2),
+                    is_blurry=is_blurry,
+                    ink_coverage=0.0,
+                    blocks=[],
+                )
             )
 
-        if ext in IMAGE_EXTENSIONS:
-            with Image.open(io.BytesIO(upload.content)) as raw_img:
-                oriented = ImageOps.exif_transpose(raw_img)
-                cleaned = enhance_photo_contrast(_to_clean_rgb(oriented))
-            extracted.append((cleaned, "photo"))
-        elif ext in PDF_EXTENSIONS:
-            remaining = page_limit - len(extracted)
-            if remaining <= 0:
-                raise ValueError(f"Upload exceeds session limit of {page_limit} pages.")
-            for page_img in _render_pdf_bytes(upload.content, max_pages=remaining):
-                extracted.append((page_img, "pdf"))
-        else:
-            remaining = page_limit - len(extracted)
-            if remaining <= 0:
-                raise ValueError(f"Upload exceeds session limit of {page_limit} pages.")
-            pdf_bytes = _convert_slides_to_pdf_bytes(upload.filename, upload.content)
-            for page_img in _render_pdf_bytes(pdf_bytes, max_pages=remaining):
-                extracted.append((page_img, "slides"))
-
-        if len(extracted) > page_limit:
-            raise ValueError(
-                f"Total page count ({len(extracted)}) exceeds session limit of {page_limit} pages."
-            )
-
-    s_dir = session_dir_for(settings.sessions_dir, session_id)
-    s_dir.mkdir(parents=True, exist_ok=True)
-
-    pages: list[PageInfo] = []
-    for idx, (page_img, source_kind) in enumerate(extracted, start=1):
-        hires_img = _resize_to_max_edge(page_img, HIRES_MAX_EDGE)
-        display_max = DISPLAY_MAX_EDGE_PHOTO if source_kind == "photo" else DISPLAY_MAX_EDGE_TYPED
-        display_img = _resize_to_max_edge(hires_img, display_max)
-
-        sharpness = compute_sharpness_score(display_img)
-        is_blurry = source_kind == "photo" and sharpness < settings.blur_threshold
-        ink_mask = extract_ink_mask(display_img)
-
-        display_name = f"page_{idx:03d}_display.png"
-        hires_name = f"page_{idx:03d}_hires.png"
-        mask_name = f"page_{idx:03d}_ink_mask.png"
-
-        display_path = s_dir / display_name
-        hires_path = s_dir / hires_name
-        mask_path = s_dir / mask_name
-
-        display_img.save(display_path, format="PNG")
-        hires_img.save(hires_path, format="PNG")
-        ink_mask.save(mask_path, format="PNG")
-
-        pages.append(
-            PageInfo(
-                page_number=idx,
-                display_url=f"/static/sessions/{session_id}/{display_name}",
-                hires_path=str(hires_path),
-                width=display_img.width,
-                height=display_img.height,
-                sharpness_score=round(sharpness, 2),
-                is_blurry=is_blurry,
-                ink_coverage=0.0,
-                blocks=[],
-            )
-        )
-
-    return pages
+        return pages
+    finally:
+        for img, _ in extracted:
+            try:
+                img.close()
+            except Exception:
+                pass
 
 
 def create_normalized_session(
@@ -276,6 +357,7 @@ def create_normalized_session(
     title: str,
     settings: Settings,
     session_id: str | None = None,
+    owner_user_id: str = "",
     max_pages: int | None = None,
 ) -> SessionInfo:
     """Create and persist a normalized SessionInfo ready for Stage 2 segmentation."""
@@ -288,6 +370,7 @@ def create_normalized_session(
     )
     session = SessionInfo(
         session_id=resolved_id,
+        owner_user_id=owner_user_id,
         title=title.strip() or "Untitled Notes",
         pages=pages,
         created_at=datetime.now(UTC).isoformat(),
