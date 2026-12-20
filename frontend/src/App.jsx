@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  AlertTriangle,
   Bug,
   Crosshair,
   Focus,
@@ -21,6 +20,7 @@ import {
   getSessionByokKey,
   listSessions,
 } from './api/client.js';
+import NoteCanvas, { MAX_ZOOM_SCALE, MIN_ZOOM_SCALE } from './components/NoteCanvas.jsx';
 import PageStrip from './components/PageStrip.jsx';
 import QuotaAndKeyModal from './components/QuotaAndKeyModal.jsx';
 import TopBar from './components/TopBar.jsx';
@@ -32,8 +32,8 @@ const SIDEBAR_TABS = [
   { id: 'debug', label: 'Pipeline Debug', icon: Bug },
 ];
 
-const MIN_ZOOM_PCT = 50;
-const MAX_ZOOM_PCT = 300;
+const MIN_ZOOM_PCT = Math.round(MIN_ZOOM_SCALE * 100);
+const MAX_ZOOM_PCT = Math.round(MAX_ZOOM_SCALE * 100);
 
 export default function App() {
   const [sessions, setSessions] = useState([]);
@@ -46,8 +46,10 @@ export default function App() {
   const [workspaceError, setWorkspaceError] = useState('');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  // Canvas toolbar state stubs (wired fully on Days 10-13)
+  // Canvas view state driven by NoteCanvas (Day 10 pan/zoom, Days 11-13 overlays)
+  const canvasRef = useRef(null);
   const [zoomPct, setZoomPct] = useState(100);
+  const [canResetView, setCanResetView] = useState(false);
   const [autoZoom, setAutoZoom] = useState(true);
   const [circleMode, setCircleMode] = useState(false);
 
@@ -120,6 +122,8 @@ export default function App() {
     selectAbortRef.current?.abort();
     setActiveSession(null);
     setActivePageNumber(1);
+    setZoomPct(100);
+    setCanResetView(false);
     setWorkspaceError('');
     void loadWorkspaceData(null);
   }
@@ -180,8 +184,8 @@ export default function App() {
               <button
                 type="button"
                 aria-label="Zoom out"
-                disabled={zoomPct <= MIN_ZOOM_PCT}
-                onClick={() => setZoomPct((z) => Math.max(MIN_ZOOM_PCT, z - 15))}
+                disabled={!activePage || zoomPct <= MIN_ZOOM_PCT}
+                onClick={() => canvasRef.current?.zoomOut()}
                 title="Zoom out"
                 className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
               >
@@ -193,8 +197,8 @@ export default function App() {
               <button
                 type="button"
                 aria-label="Zoom in"
-                disabled={zoomPct >= MAX_ZOOM_PCT}
-                onClick={() => setZoomPct((z) => Math.min(MAX_ZOOM_PCT, z + 15))}
+                disabled={!activePage || zoomPct >= MAX_ZOOM_PCT}
+                onClick={() => canvasRef.current?.zoomIn()}
                 title="Zoom in"
                 className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
               >
@@ -202,8 +206,9 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setZoomPct(100)}
-                className="ml-1 inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                disabled={!activePage || !canResetView}
+                onClick={() => canvasRef.current?.resetView()}
+                className="ml-1 inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
               >
                 <RotateCcw className="h-3 w-3" />
                 <span>Reset View</span>
@@ -244,33 +249,25 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 p-4 overflow-auto grid place-items-center">
+          <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden">
             {activePage ? (
-              <div className="m-auto rounded-xl border border-slate-200 bg-white shadow-sm p-2">
-                {activePage.is_blurry && (
-                  <div className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 flex items-center gap-2">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      Stage 1 flagged low sharpness ({activePage.sharpness_score}). Retake or
-                      continue with grounded inspection.
-                    </span>
-                  </div>
-                )}
-                <div className="overflow-auto max-w-full">
-                  <img
-                    src={activePage.display_url}
-                    alt={`Note page ${activePage.page_number}`}
-                    style={{ height: `${Math.round((68 * zoomPct) / 100)}vh`, width: 'auto' }}
-                    className="max-w-none object-contain rounded-lg transition-[height] duration-200"
-                  />
-                </div>
-              </div>
-            ) : (
-              <UploadDropzone
-                maxPagesPerSession={quota?.max_pages_per_session ?? 5}
-                onSessionReady={handleSessionReady}
-                onOpenSettings={() => setIsSettingsOpen(true)}
+              <NoteCanvas
+                ref={canvasRef}
+                page={activePage}
+                sessionKey={activeSession?.session_id || ''}
+                circleMode={circleMode}
+                showDebugBlocks={sidebarTab === 'debug'}
+                onZoomChange={setZoomPct}
+                onResetNeededChange={setCanResetView}
               />
+            ) : (
+              <div className="p-4 w-full flex justify-center overflow-auto max-h-full">
+                <UploadDropzone
+                  maxPagesPerSession={quota?.max_pages_per_session ?? 5}
+                  onSessionReady={handleSessionReady}
+                  onOpenSettings={() => setIsSettingsOpen(true)}
+                />
+              </div>
             )}
           </div>
 
