@@ -195,18 +195,22 @@ d:\Project\idea\
 Connect `UploadDropzone` $\rightarrow$ `POST /api/sessions` $\rightarrow$ `WalkthroughPanel` (`POST /api/sessions/{id}/walkthrough`), displaying live `ink_coverage` and step cards.
 
 ### Day 16 — Wire "Circle & Ask" End-to-End
-Connect `CircleSelector` (plus quick chips: *"Explain simply"*, *"Why this step?"*, *"What symbol is this?"*) $\rightarrow$ `POST /api/sessions/{id}/ask` $\rightarrow$ render `AskPanel` with clickable highlight chips that focus/pulse the referenced boxes on the canvas.
+Connect `CircleSelector` (plus quick chips: *"Explain simply"*, *"Why this step?"*, *"What symbol is this?"*) $\rightarrow$ `POST /api/sessions/{id}/ask` $\rightarrow$ render `AskPanel` with clickable highlight chips that focus/pulse the referenced boxes on the canvas. Support multi-turn follow-up context (`conversation_history`) inside the active circled spot and optional token streaming (SSE) for responsive Q&A.
 
 ### Day 17 — Cross-Page Dependency Experience
 1. Test multi-page notes (Dual Simplex 2-page notes + 8-slide PPTX):
    * Add **"Came from Page 1 (Bottom Table)"** clickable badge on Step `k` if its `dependency_block_ids` live on an earlier page—clicking it temporarily jumps to Page 1 & pulses that block, with a *"Back to Step k"* pill!
 
-### Day 18 — Sprint 1 Prompt Tuning (`friend_english.txt`) Across 6 Real Samples
-Test on 2 handwritten math/theory pages, 2 lecture PDFs, and 2 PPTs, tuning each prompt independently:
-* `segmenter_prompt.txt`: ensure margin notes & arrows aren't merged into adjacent paragraphs.
-* `transcribe_prompt.txt`: verify minus signs, fractions, and table column alignments.
-* `planner_prompt.txt`: ensure logical beat granularity (no giant 20-line beats).
-* `personas/friend_english.txt`: eliminate textbook filler, enforce spatial cues + intuition-first friend tone.
+### Day 18 — Sprint 1 Prompt Tuning (`friend_english.txt`) & Web-Chat Quality Parity Across 6 Real Samples
+1. Test on 2 handwritten math/theory pages, 2 lecture PDFs, and 2 PPTs, tuning each prompt independently:
+   * `segmenter_prompt.txt`: ensure margin notes & arrows aren't merged into adjacent paragraphs.
+   * `transcribe_prompt.txt`: verify minus signs, fractions, and table column alignments.
+   * `planner_prompt.txt`: ensure logical beat granularity (no giant 20-line beats).
+   * `personas/friend_english.txt`: eliminate textbook filler, enforce spatial cues + intuition-first friend tone with **2–3 gold-standard few-shot examples** and calibrated temperature (`0.4`–`0.55` for Stages 4/5 vs. `0.0`–`0.1` for Stages 2–3).
+2. Upgrade Gemini API generation parity in `config.py` / `gateway.py` / Stages 3–5:
+   * **Tiered model routing:** fast model (`gemini-2.5-flash`) for Stages 2 & 2.5, stronger reasoning model or higher `thinking_config` budget for Stages 3, 4, and 5 (separating internal reasoning / scratchpad before structured JSON output).
+   * **High-res vision detail:** pass `media_resolution=MEDIA_RESOLUTION_HIGH` on Stage 2 pages and Stage 2.5 / Stage 5 crops.
+   * **Cross-step narrative continuity:** pass `previous_beats_summary` (or session context cache) into Stage 4 so steps flow naturally across the method.
 
 ### Day 19 — Sprint 2 Unlock: Tone (`Prof`, `Exam Cram`) & Language (`Hinglish`) + Gate Recovery
 1. Create `prompts/personas/prof_english.txt`, `cram_english.txt`, `friend_hinglish.txt`, `prof_hinglish.txt` (enforcing technical-term preservation in English/LaTeX for Hinglish).
@@ -234,12 +238,20 @@ Handle invalid files, `>20` page PDF warnings, LibreOffice bulkhead `Semaphore(2
 Write `run_eval.py` to run all golden pages through:
 * **Baseline A:** Naive 1-Shot prompt (full image $\rightarrow$ steps + boxes + explanation)
 * **Pipeline B:** Your 5-Stage Pipeline (Normalized + Ink-Gated Blocks + Hi-Res Crop + DAG + Grounded Synthesis)
-Measure and export a markdown comparison table for:
-* **Ink Coverage Recall (%)**
-* **Box mIoU vs. Golden Labels**
-* **Table/Equation Symbol Fidelity**
-* **Phantom Reference Rate (%)** (`0%` in Pipeline B via Gate 3)
-* **Token Cost per Session (Upload + 5 Follow-Ups)**
+Measure and export a markdown comparison table covering spatial grounding, Production AI, Visual-RAG, and Agentic/Tutor metrics:
+* **Spatial & Math Grounding:**
+  * **Ink Coverage Recall (%)**
+  * **Box mIoU vs. Golden Labels**
+  * **Table/Equation Symbol Fidelity** (CER / exact-match)
+* **Production AI & Guardrails:**
+  * **Latency (`p50` / `p95` ms)** per stage and end-to-end
+  * **Cost per Session / Request** (tokens & credits for Upload + Walkthrough + 5 Follow-Ups)
+  * **Hallucination Rate (%)** (Phantom `block_id` Reference Rate `0%` via Gate 3 + Gate 4 ungrounded number/sign rate)
+  * **Guardrail Violations & Gate Trigger Rate (%)** (Gate 2/3/4 repair triggers vs. `0%` leaked violations)
+* **Visual-RAG & Pipeline Recovery:**
+  * **Stage 5 Retrieval `Recall@K` & `Precision@K`** (Circle & Ask IoU/containment + DAG neighbor selection)
+  * **Faithfulness, Answer Relevance & Coherence** (groundedness vs. `exact_content` + tutor clarity rubric)
+  * **Task Completion Rate (%) & Error Recovery Rate (%)** (full walkthrough success + Gate 2 rescan / Gate 3–4 auto-repair recovery)
 
 ### Day 24 — Cost, Latency & Optional "Quick Recall" Polish
 1. Tune max resolution by input type (`1200px` for typed PDF/PPTX, `1600px` display / `2400px` hires for handwriting).
@@ -274,4 +286,4 @@ Test 3 fresh unseen files end-to-end; document in `README.md` how `MySlate` (`El
 - [ ] Works uniformly across **Handwritten photos**, **Lecture PDFs**, and **PPT/PPTX**
 - [ ] Frontend supports Dual-Layer Spotlight (primary + dashed dependency), auto page-flip, **Circle & Ask**, **Pipeline Inspector**, and **BYOK/Quota Modal**
 - [ ] **Redis + Systems Design Layer** active: multi-tier caching (`L1` HTTP immutable, `L2` Redis + SHA-256 dedup), sliding-window rate limiting (`429` + `Retry-After`), Singleflight lock, Bulkhead semaphores, and SSE async ingestion
-- [ ] `evals/run_eval.py` produces measurable **1-Shot vs. 5-Stage** benchmark numbers + `pytest` passing + Docker Compose (with Redis) working
+- [ ] `evals/run_eval.py` produces measurable **1-Shot vs. 5-Stage** benchmark numbers (spatial grounding, p95 latency, cost, hallucination/guardrail rate, retrieval Recall@K, faithfulness, task completion & recovery) + `pytest` passing + Docker Compose (with Redis) working
