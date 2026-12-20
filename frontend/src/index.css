@@ -7,3 +7,52 @@
     height: 100%;
   }
 }
+
+@keyframes spotlight-primary-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(129, 140, 248, 0.55),
+      0 0 18px rgba(99, 102, 241, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(129, 140, 248, 0.78),
+      0 0 26px rgba(99, 102, 241, 0.62);
+  }
+}
+
+@keyframes spotlight-cyan-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(34, 211, 238, 0.55),
+      0 0 16px rgba(6, 182, 212, 0.4);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px rgba(34, 211, 238, 0.8),
+      0 0 24px rgba(6, 182, 212, 0.68);
+  }
+}
+
+.spotlight-primary-glow {
+  box-shadow:
+    0 0 0 1px rgba(129, 140, 248, 0.55),
+    0 0 18px rgba(99, 102, 241, 0.45);
+  animation: spotlight-primary-breathe 2.6s ease-in-out infinite;
+}
+
+.spotlight-highlight-pulse {
+  box-shadow:
+    0 0 0 1px rgba(34, 211, 238, 0.55),
+    0 0 16px rgba(6, 182, 212, 0.4);
+  animation: spotlight-cyan-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spotlight-primary-glow,
+  .spotlight-highlight-pulse {
+    animation: none;
+  }
+}

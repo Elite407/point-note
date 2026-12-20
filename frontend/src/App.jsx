@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bug,
+  ChevronLeft,
+  ChevronRight,
   Crosshair,
+  Eye,
+  EyeOff,
   Focus,
   Footprints,
+  Link2,
   Maximize2,
   MessageCircleQuestion,
   RotateCcw,
@@ -50,6 +55,8 @@ export default function App() {
   const canvasRef = useRef(null);
   const [zoomPct, setZoomPct] = useState(100);
   const [canResetView, setCanResetView] = useState(false);
+  const [spotlightEnabled, setSpotlightEnabled] = useState(true);
+  const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [autoZoom, setAutoZoom] = useState(true);
   const [circleMode, setCircleMode] = useState(false);
 
@@ -110,6 +117,7 @@ export default function App() {
       if (controller.signal.aborted) return;
       setActiveSession(loaded);
       setActivePageNumber(loaded.pages?.[0]?.page_number || 1);
+      setActiveStepIndex(0);
       await loadWorkspaceData(sessionId);
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -122,6 +130,7 @@ export default function App() {
     selectAbortRef.current?.abort();
     setActiveSession(null);
     setActivePageNumber(1);
+    setActiveStepIndex(0);
     setZoomPct(100);
     setCanResetView(false);
     setWorkspaceError('');
@@ -132,9 +141,32 @@ export default function App() {
     if (!createdSession) return;
     setActiveSession(createdSession);
     setActivePageNumber(createdSession.pages?.[0]?.page_number || 1);
+    setActiveStepIndex(0);
     setZoomPct(100);
     setWorkspaceError('');
     await loadWorkspaceData(createdSession.session_id);
+  }
+
+  const activeSteps = useMemo(() => {
+    const variants = activeSession?.walkthroughs;
+    if (!variants || typeof variants !== 'object') return [];
+    if (variants.friend_english?.steps?.length) {
+      return variants.friend_english.steps;
+    }
+    const firstPopulated = Object.values(variants).find((v) => v?.steps?.length > 0);
+    return firstPopulated?.steps || [];
+  }, [activeSession]);
+
+  const safeStepIndex = Math.min(activeStepIndex, Math.max(0, activeSteps.length - 1));
+  const activeStep = activeSteps[safeStepIndex] || null;
+
+  function goToStep(nextIndex) {
+    const clamped = Math.max(0, Math.min(activeSteps.length - 1, nextIndex));
+    setActiveStepIndex(clamped);
+    const target = activeSteps[clamped];
+    if (target?.page_number) {
+      setActivePageNumber(target.page_number);
+    }
   }
 
   const activePage =
@@ -218,9 +250,33 @@ export default function App() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                aria-pressed={spotlightEnabled}
+                disabled={!activeStep}
+                onClick={() => setSpotlightEnabled((v) => !v)}
+                title={
+                  activeStep
+                    ? 'Toggle spotlight focus and dependency links'
+                    : 'Available once a walkthrough is loaded'
+                }
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  spotlightEnabled && activeStep
+                    ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {spotlightEnabled ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+                <span>Spotlight</span>
+              </button>
+
+              <button
+                type="button"
                 aria-pressed={autoZoom}
                 onClick={() => setAutoZoom((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   autoZoom
                     ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -237,7 +293,7 @@ export default function App() {
                   setCircleMode((v) => !v);
                   setSidebarTab('ask');
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   circleMode
                     ? 'border-amber-300 bg-amber-50 text-amber-800'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -255,6 +311,8 @@ export default function App() {
                 ref={canvasRef}
                 page={activePage}
                 sessionKey={activeSession?.session_id || ''}
+                activeStep={activeStep}
+                spotlightEnabled={spotlightEnabled}
                 circleMode={circleMode}
                 showDebugBlocks={sidebarTab === 'debug'}
                 onZoomChange={setZoomPct}
@@ -318,18 +376,85 @@ export default function App() {
           >
             {sidebarTab === 'walkthrough' && (
               <div className="space-y-3">
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
-                    Walkthrough Panel
-                  </p>
-                  <h2 className="text-sm font-semibold text-slate-900">
-                    Step-by-Step Grounded Explanations
-                  </h2>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Once notes are uploaded, Teaching Beats from Stage 3 &amp; Stage 4 render here
-                    with Friend / Prof / Exam Cram tones, KaTeX math, and auto page-flipping.
-                  </p>
-                </div>
+                {activeStep ? (
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+                        Step {activeStep.step_number} of {activeSteps.length}
+                      </span>
+                      <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        Page {activeStep.page_number}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <h2 className="text-sm font-semibold text-slate-900">{activeStep.title}</h2>
+                      <p className="text-[11px] font-medium text-indigo-600">
+                        {activeStep.spatial_cue}
+                      </p>
+                    </div>
+
+                    <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+                      {activeStep.explanation}
+                    </p>
+
+                    {(activeStep.dependency_refs || []).some(
+                      (ref) => ref?.page_number && ref.page_number !== activeStep.page_number,
+                    ) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {(activeStep.dependency_refs || [])
+                          .filter(
+                            (ref) => ref?.page_number && ref.page_number !== activeStep.page_number,
+                          )
+                          .map((ref, idx) => (
+                            <button
+                              key={`${ref.block_id || idx}-${ref.page_number}`}
+                              type="button"
+                              onClick={() => setActivePageNumber(ref.page_number)}
+                              className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100 cursor-pointer"
+                            >
+                              <Link2 className="h-3 w-3 text-amber-600 shrink-0" />
+                              <span>{ref.label || `Page ${ref.page_number}`}</span>
+                            </button>
+                          ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        disabled={safeStepIndex <= 0}
+                        onClick={() => goToStep(safeStepIndex - 1)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                        <span>Previous</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safeStepIndex >= activeSteps.length - 1}
+                        onClick={() => goToStep(safeStepIndex + 1)}
+                        className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <span>Next</span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
+                      Walkthrough Panel
+                    </p>
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Step-by-Step Grounded Explanations
+                    </h2>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Once notes are uploaded, Teaching Beats from Stage 3 &amp; Stage 4 render here
+                      with Friend / Prof / Exam Cram tones, KaTeX math, and auto page-flipping.
+                    </p>
+                  </div>
+                )}
               </div>
             )}
 

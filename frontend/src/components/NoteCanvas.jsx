@@ -9,6 +9,8 @@ import {
   useState,
 } from 'react';
 import { AlertTriangle, Move, RotateCcw } from 'lucide-react';
+import { SpotlightAnnotations, SpotlightMaskSvg } from './SpotlightOverlay.jsx';
+import { resolveSamePageDependencies } from '../utils/spotlight.js';
 
 export const MIN_ZOOM_SCALE = 0.5;
 export const MAX_ZOOM_SCALE = 3.0;
@@ -59,6 +61,9 @@ const NoteCanvas = forwardRef(function NoteCanvas(
   {
     page,
     sessionKey = '',
+    activeStep = null,
+    highlightedRefs = [],
+    spotlightEnabled = true,
     circleMode = false,
     showDebugBlocks = false,
     onZoomChange,
@@ -305,6 +310,32 @@ const NoteCanvas = forwardRef(function NoteCanvas(
     }
   }
 
+  const pagePrimaryBoxes = useMemo(() => {
+    if (!spotlightEnabled || !activeStep || !page) return [];
+    if (activeStep.page_number !== page.page_number) return [];
+    return activeStep.primary_boxes || [];
+  }, [spotlightEnabled, activeStep, page]);
+
+  const pageDependencyItems = useMemo(() => {
+    if (!spotlightEnabled || !activeStep || !page) return [];
+    return resolveSamePageDependencies(activeStep, page.page_number);
+  }, [spotlightEnabled, activeStep, page]);
+
+  const pageDependencyBoxes = useMemo(
+    () => pageDependencyItems.map((item) => item.box),
+    [pageDependencyItems],
+  );
+
+  const pageHighlightedRefs = useMemo(() => {
+    if (!page || !highlightedRefs?.length) return [];
+    return highlightedRefs.filter((item) => item?.page_number === page.page_number && item?.box);
+  }, [highlightedRefs, page]);
+
+  const pageHighlightBoxes = useMemo(
+    () => pageHighlightedRefs.map((item) => item.box),
+    [pageHighlightedRefs],
+  );
+
   if (!page) return null;
 
   const cursorClass = circleMode
@@ -382,6 +413,12 @@ const NoteCanvas = forwardRef(function NoteCanvas(
             preserveAspectRatio="none"
             className="absolute inset-0 w-full h-full pointer-events-none"
           >
+            <SpotlightMaskSvg
+              primaryBoxes={pagePrimaryBoxes}
+              dependencyBoxes={pageDependencyBoxes}
+              highlightBoxes={pageHighlightBoxes}
+              fitSize={fitSize}
+            />
             {showDebugBlocks &&
               (page.blocks || []).map((block) => {
                 const [ymin, xmin, ymax, xmax] = block.box;
@@ -395,6 +432,7 @@ const NoteCanvas = forwardRef(function NoteCanvas(
                       fill="rgba(79, 70, 229, 0.08)"
                       stroke="#4f46e5"
                       strokeWidth={1.5}
+                      strokeDasharray="4 3"
                       vectorEffect="non-scaling-stroke"
                     />
                   </g>
@@ -402,6 +440,15 @@ const NoteCanvas = forwardRef(function NoteCanvas(
               })}
             {children}
           </svg>
+
+          {/* Non-distorted HTML spotlight borders, glows, step pills & dependency tags */}
+          <SpotlightAnnotations
+            stepNumber={activeStep?.step_number ?? null}
+            primaryBoxes={pagePrimaryBoxes}
+            dependencyItems={pageDependencyItems}
+            highlightedRefs={pageHighlightedRefs}
+            zoomScale={view.scale}
+          />
         </div>
       )}
 
