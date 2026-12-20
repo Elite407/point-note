@@ -169,3 +169,28 @@ def test_unsupported_extension_raises_value_error(tmp_path: Path) -> None:
             session_id="sess-bad",
             settings=settings,
         )
+
+
+def test_corrupt_files_and_pixel_bombs_raise_value_error(tmp_path: Path) -> None:
+    settings = _make_settings(tmp_path)
+    with pytest.raises(ValueError, match="Invalid or corrupted image"):
+        normalize_uploads(
+            [RawUpload(filename="fake.png", content=b"not-a-real-png")],
+            session_id="sess-bad-img",
+            settings=settings,
+        )
+    with pytest.raises(ValueError, match="Invalid or corrupted PDF"):
+        normalize_uploads(
+            [RawUpload(filename="fake.pdf", content=b"not-a-real-pdf")],
+            session_id="sess-bad-pdf",
+            settings=settings,
+        )
+
+    tight_settings = settings.model_copy(update={"max_image_pixels": 50_000})
+    large_pdf = _build_pdf_bytes(1)
+    with pytest.raises(ValueError, match="maximum allowed pixel dimensions"):
+        normalize_uploads(
+            [RawUpload(filename="huge.pdf", content=large_pdf)],
+            session_id="sess-pdf-bomb",
+            settings=tight_settings,
+        )

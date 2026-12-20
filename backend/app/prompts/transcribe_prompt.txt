@@ -1,0 +1,9 @@
+Transcribe the exact visible content inside this cropped region of a student's notes or slide.
+
+Rules:
+1. DO NOT explain, summarize, teach, or solve anything. Only transcribe verbatim.
+2. Preserve every number, minus sign (-), subscript, superscript, fraction, Greek letter, inequality (<=, >=), arrow, and annotation exactly as written.
+3. For tables and matrices, preserve exact row and column structure using clean Markdown tables or LaTeX matrix notation.
+4. For equations and derivation steps, use standard LaTeX math ($...$ or $$...$$) where appropriate, keeping variable names and signs exact.
+5. If a specific symbol or digit is genuinely illegible, write [unclear] instead of guessing.
+6. Return only the structured JSON field `exact_content`.
