@@ -59,6 +59,7 @@ export default function App() {
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [autoZoom, setAutoZoom] = useState(true);
   const [circleMode, setCircleMode] = useState(false);
+  const [selectedRegion, setSelectedRegion] = useState(null);
 
   const loadAbortRef = useRef(null);
   const selectAbortRef = useRef(null);
@@ -118,6 +119,8 @@ export default function App() {
       setActiveSession(loaded);
       setActivePageNumber(loaded.pages?.[0]?.page_number || 1);
       setActiveStepIndex(0);
+      setSelectedRegion(null);
+      setCircleMode(false);
       await loadWorkspaceData(sessionId);
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -131,6 +134,8 @@ export default function App() {
     setActiveSession(null);
     setActivePageNumber(1);
     setActiveStepIndex(0);
+    setSelectedRegion(null);
+    setCircleMode(false);
     setZoomPct(100);
     setCanResetView(false);
     setWorkspaceError('');
@@ -142,10 +147,18 @@ export default function App() {
     setActiveSession(createdSession);
     setActivePageNumber(createdSession.pages?.[0]?.page_number || 1);
     setActiveStepIndex(0);
+    setSelectedRegion(null);
+    setCircleMode(false);
     setZoomPct(100);
     setWorkspaceError('');
     await loadWorkspaceData(createdSession.session_id);
   }
+
+  const handleSelectRegion = useCallback((region) => {
+    setSelectedRegion(region);
+    setCircleMode(false);
+    setSidebarTab('ask');
+  }, []);
 
   const activeSteps = useMemo(() => {
     const variants = activeSession?.walkthroughs;
@@ -294,11 +307,17 @@ export default function App() {
               <button
                 type="button"
                 aria-pressed={circleMode}
+                disabled={!activePage}
                 onClick={() => {
                   setCircleMode((v) => !v);
                   setSidebarTab('ask');
                 }}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                title={
+                  activePage
+                    ? 'Drag a box around any spot or click a Stage 2 block to ask'
+                    : 'Upload notes first to circle a spot'
+                }
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                   circleMode
                     ? 'border-amber-300 bg-amber-50 text-amber-800'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -320,7 +339,10 @@ export default function App() {
                 spotlightEnabled={spotlightEnabled}
                 autoZoom={autoZoom}
                 circleMode={circleMode}
+                selectedRegion={selectedRegion}
                 showDebugBlocks={sidebarTab === 'debug'}
+                onSelectRegion={handleSelectRegion}
+                onCancelCircleMode={() => setCircleMode(false)}
                 onZoomChange={setZoomPct}
                 onResetNeededChange={setCanResetView}
               />
@@ -466,19 +488,88 @@ export default function App() {
 
             {sidebarTab === 'ask' && (
               <div className="space-y-3">
-                <div className="rounded-xl border border-slate-200 bg-amber-50/50 p-4 space-y-1.5">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
-                    Circle &amp; Ask
-                  </p>
-                  <h2 className="text-sm font-semibold text-slate-900">
-                    Targeted High-Res Region Q&amp;A
-                  </h2>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Toggle <span className="font-medium">Circle a Spot</span> in the toolbar to drag
-                    around any symbol, equation, or table cell—Stage 5 inspects a +15% high-res crop
-                    plus connected DAG dependencies.
-                  </p>
-                </div>
+                {selectedRegion ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                        <Crosshair className="h-3 w-3 shrink-0" />
+                        <span>
+                          {selectedRegion.block?.block_id
+                            ? `${selectedRegion.block.block_id} · ${selectedRegion.block.type}`
+                            : 'Custom Circled Spot'}
+                        </span>
+                      </span>
+                      <span className="rounded bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
+                        Page {selectedRegion.page_number}
+                      </span>
+                    </div>
+
+                    <div className="rounded-lg border border-amber-200/80 bg-white px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-500 font-medium">Box [ymin, xmin, ymax, xmax]</span>
+                      <code className="font-mono font-semibold text-slate-800">
+                        [{selectedRegion.box.join(', ')}]
+                      </code>
+                    </div>
+
+                    {selectedRegion.block?.brief_content && (
+                      <p className="text-xs text-slate-700 leading-relaxed line-clamp-3">
+                        {selectedRegion.block.brief_content}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activePage?.page_number === selectedRegion.page_number) {
+                            canvasRef.current?.focusOnBoxes([selectedRegion.box], []);
+                          } else {
+                            setActivePageNumber(selectedRegion.page_number);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                      >
+                        <Focus className="h-3.5 w-3.5" />
+                        <span>Focus</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCircleMode(true)}
+                        className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-50 cursor-pointer"
+                      >
+                        <Crosshair className="h-3.5 w-3.5" />
+                        <span>Re-circle</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRegion(null)}
+                        className="ml-auto inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>Clear</span>
+                      </button>
+                    </div>
+
+                    <p className="text-[11px] text-slate-500 border-t border-amber-200/70 pt-2">
+                      Ready for Stage 5 high-res crop Q&amp;A (<code>POST /api/sessions/{'{id}'}/ask</code>) in Day 16.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-amber-50/50 p-4 space-y-1.5">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+                      Circle &amp; Ask
+                    </p>
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Targeted High-Res Region Q&amp;A
+                    </h2>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Toggle <span className="font-medium">Circle a Spot</span> in the toolbar to
+                      drag a glowing box around any symbol, equation, or table cell—or{' '}
+                      <span className="font-medium">single-click any detected block</span> directly
+                      on the page in normal mode.
+                    </p>
+                  </div>
+                )}
               </div>
             )}
 
