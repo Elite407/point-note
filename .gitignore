@@ -23,8 +23,10 @@ backend/data/
 *.db
 *.sqlite3
 
-# OS / IDE
+# OS / IDE / Deploy
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+.vercel/
+**/.vercel/

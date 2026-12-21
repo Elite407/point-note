@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://point-note-api.vercel.app/api/:path*"
+    },
+    {
+      "source": "/static/:path*",
+      "destination": "https://point-note-api.vercel.app/static/:path*"
+    },
+    {
+      "source": "/health",
+      "destination": "https://point-note-api.vercel.app/health"
+    },
+    {
+      "source": "/((?!api/|static/|health$).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
