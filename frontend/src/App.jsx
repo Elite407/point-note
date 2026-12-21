@@ -276,6 +276,11 @@ export default function App() {
                 type="button"
                 aria-pressed={autoZoom}
                 onClick={() => setAutoZoom((v) => !v)}
+                title={
+                  autoZoom
+                    ? 'Auto-Zoom is On: smoothly frames the active step. Click for Full Page.'
+                    : 'Full Page view. Click to auto-zoom into each active step.'
+                }
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   autoZoom
                     ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
@@ -313,6 +318,7 @@ export default function App() {
                 sessionKey={activeSession?.session_id || ''}
                 activeStep={activeStep}
                 spotlightEnabled={spotlightEnabled}
+                autoZoom={autoZoom}
                 circleMode={circleMode}
                 showDebugBlocks={sidebarTab === 'debug'}
                 onZoomChange={setZoomPct}
