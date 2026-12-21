@@ -619,6 +619,34 @@ const NoteCanvas = forwardRef(function NoteCanvas(
             zoomScale={view.scale}
           />
 
+          {/* Non-distorted HTML block ID labels when Pipeline Inspector overlay is active */}
+          {showDebugBlocks && (page.blocks || []).length > 0 && (
+            <div
+              data-testid="inspector-block-labels"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-30"
+            >
+              {(page.blocks || []).map((block) => {
+                const [ymin, xmin] = block.box;
+                const pillScale = Math.min(1.15, Math.max(0.45, 1 / Math.max(0.5, view.scale)));
+                return (
+                  <span
+                    key={`lbl-${block.block_id}`}
+                    style={{
+                      top: `${ymin / 10}%`,
+                      left: `${xmin / 10}%`,
+                      transform: `scale(${pillScale})`,
+                      transformOrigin: 'top left',
+                    }}
+                    className="absolute m-0.5 whitespace-nowrap rounded bg-indigo-700/90 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-white shadow-xs"
+                  >
+                    {block.block_id} · {block.type}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
           {/* Day 13 Circle & Ask drag marquee + normal-mode Stage 2 block hover preview */}
           <CircleSelector
             stageRef={stageRef}

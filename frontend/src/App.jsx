@@ -2,14 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bug,
-  ChevronLeft,
-  ChevronRight,
   Crosshair,
   Eye,
   EyeOff,
   Focus,
   Footprints,
-  Link2,
   Maximize2,
   MessageCircleQuestion,
   RotateCcw,
@@ -27,9 +24,11 @@ import {
 } from './api/client.js';
 import NoteCanvas, { MAX_ZOOM_SCALE, MIN_ZOOM_SCALE } from './components/NoteCanvas.jsx';
 import PageStrip from './components/PageStrip.jsx';
+import PipelineInspector from './components/PipelineInspector.jsx';
 import QuotaAndKeyModal from './components/QuotaAndKeyModal.jsx';
 import TopBar from './components/TopBar.jsx';
 import UploadDropzone from './components/UploadDropzone.jsx';
+import WalkthroughPanel from './components/WalkthroughPanel.jsx';
 
 const SIDEBAR_TABS = [
   { id: 'walkthrough', label: 'Walkthrough', icon: Footprints },
@@ -51,12 +50,15 @@ export default function App() {
   const [workspaceError, setWorkspaceError] = useState('');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  // Canvas view state driven by NoteCanvas (Day 10 pan/zoom, Days 11-13 overlays)
+  // Canvas view state driven by NoteCanvas (Day 10 pan/zoom, Days 11-14 overlays)
   const canvasRef = useRef(null);
   const [zoomPct, setZoomPct] = useState(100);
   const [canResetView, setCanResetView] = useState(false);
   const [spotlightEnabled, setSpotlightEnabled] = useState(true);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [selectedTone, setSelectedTone] = useState('friend');
+  const [selectedLanguage, setSelectedLanguage] = useState('english');
+  const [inspectorOverlay, setInspectorOverlay] = useState(false);
   const [autoZoom, setAutoZoom] = useState(true);
   const [circleMode, setCircleMode] = useState(false);
   const [selectedRegion, setSelectedRegion] = useState(null);
@@ -163,24 +165,31 @@ export default function App() {
   const activeSteps = useMemo(() => {
     const variants = activeSession?.walkthroughs;
     if (!variants || typeof variants !== 'object') return [];
+    const preferredKey = `${selectedTone}_${selectedLanguage}`;
+    if (variants[preferredKey]?.steps?.length) {
+      return variants[preferredKey].steps;
+    }
     if (variants.friend_english?.steps?.length) {
       return variants.friend_english.steps;
     }
     const firstPopulated = Object.values(variants).find((v) => v?.steps?.length > 0);
     return firstPopulated?.steps || [];
-  }, [activeSession]);
+  }, [activeSession, selectedTone, selectedLanguage]);
 
   const safeStepIndex = Math.min(activeStepIndex, Math.max(0, activeSteps.length - 1));
   const activeStep = activeSteps[safeStepIndex] || null;
 
-  function goToStep(nextIndex) {
-    const clamped = Math.max(0, Math.min(activeSteps.length - 1, nextIndex));
-    setActiveStepIndex(clamped);
-    const target = activeSteps[clamped];
-    if (target?.page_number) {
-      setActivePageNumber(target.page_number);
-    }
-  }
+  const goToStep = useCallback(
+    (nextIndex) => {
+      const clamped = Math.max(0, Math.min(activeSteps.length - 1, nextIndex));
+      setActiveStepIndex(clamped);
+      const target = activeSteps[clamped];
+      if (target?.page_number) {
+        setActivePageNumber(target.page_number);
+      }
+    },
+    [activeSteps],
+  );
 
   const activePage =
     activeSession?.pages?.find((p) => p.page_number === activePageNumber) ||
@@ -340,7 +349,7 @@ export default function App() {
                 autoZoom={autoZoom}
                 circleMode={circleMode}
                 selectedRegion={selectedRegion}
-                showDebugBlocks={sidebarTab === 'debug'}
+                showDebugBlocks={inspectorOverlay || sidebarTab === 'debug'}
                 onSelectRegion={handleSelectRegion}
                 onCancelCircleMode={() => setCircleMode(false)}
                 onZoomChange={setZoomPct}
@@ -403,87 +412,21 @@ export default function App() {
             className="flex-1 min-h-0 overflow-y-auto p-4"
           >
             {sidebarTab === 'walkthrough' && (
-              <div className="space-y-3">
-                {activeStep ? (
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
-                        Step {activeStep.step_number} of {activeSteps.length}
-                      </span>
-                      <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                        Page {activeStep.page_number}
-                      </span>
-                    </div>
-
-                    <div className="space-y-1">
-                      <h2 className="text-sm font-semibold text-slate-900">{activeStep.title}</h2>
-                      <p className="text-[11px] font-medium text-indigo-600">
-                        {activeStep.spatial_cue}
-                      </p>
-                    </div>
-
-                    <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-                      {activeStep.explanation}
-                    </p>
-
-                    {(activeStep.dependency_refs || []).some(
-                      (ref) => ref?.page_number && ref.page_number !== activeStep.page_number,
-                    ) && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        {(activeStep.dependency_refs || [])
-                          .filter(
-                            (ref) => ref?.page_number && ref.page_number !== activeStep.page_number,
-                          )
-                          .map((ref, idx) => (
-                            <button
-                              key={`${ref.block_id || idx}-${ref.page_number}`}
-                              type="button"
-                              onClick={() => setActivePageNumber(ref.page_number)}
-                              className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100 cursor-pointer"
-                            >
-                              <Link2 className="h-3 w-3 text-amber-600 shrink-0" />
-                              <span>{ref.label || `Page ${ref.page_number}`}</span>
-                            </button>
-                          ))}
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                      <button
-                        type="button"
-                        disabled={safeStepIndex <= 0}
-                        onClick={() => goToStep(safeStepIndex - 1)}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <ChevronLeft className="h-3.5 w-3.5" />
-                        <span>Previous</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={safeStepIndex >= activeSteps.length - 1}
-                        onClick={() => goToStep(safeStepIndex + 1)}
-                        className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <span>Next</span>
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
-                      Walkthrough Panel
-                    </p>
-                    <h2 className="text-sm font-semibold text-slate-900">
-                      Step-by-Step Grounded Explanations
-                    </h2>
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      Once notes are uploaded, Teaching Beats from Stage 3 &amp; Stage 4 render here
-                      with Friend / Prof / Exam Cram tones, KaTeX math, and auto page-flipping.
-                    </p>
-                  </div>
-                )}
-              </div>
+              <WalkthroughPanel
+                steps={activeSteps}
+                activeStepIndex={safeStepIndex}
+                activePageNumber={activePage?.page_number || 1}
+                hasSession={Boolean(activeSession)}
+                selectedTone={selectedTone}
+                selectedLanguage={selectedLanguage}
+                allowedTones={quota?.allowed_tones || ['friend']}
+                allowedLanguages={quota?.allowed_languages || ['english']}
+                shortcutsDisabled={isSettingsOpen}
+                onSelectTone={setSelectedTone}
+                onSelectLanguage={setSelectedLanguage}
+                onGoToStep={goToStep}
+                onJumpToPage={setActivePageNumber}
+              />
             )}
 
             {sidebarTab === 'ask' && (
@@ -574,46 +517,16 @@ export default function App() {
             )}
 
             {sidebarTab === 'debug' && (
-              <div className="space-y-3">
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Stage 2 Page Block Registry
-                    </p>
-                    {activePage && (
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                        Ink {Math.round((activePage.ink_coverage || 0) * 100)}%
-                      </span>
-                    )}
-                  </div>
-                  {activePage?.blocks?.length ? (
-                    <ul className="space-y-2">
-                      {activePage.blocks.map((block) => (
-                        <li
-                          key={block.block_id}
-                          className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs space-y-1"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono font-semibold text-indigo-700">
-                              {block.block_id}
-                            </span>
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                              {block.type} · {block.spatial_anchor}
-                            </span>
-                          </div>
-                          <p className="text-slate-700 line-clamp-2">{block.brief_content}</p>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-xs text-slate-500">
-                      No page blocks loaded yet. Detected regions (
-                      <code className="font-mono text-slate-700">P1_B1</code>, types, ink coverage
-                      %) appear here for live pipeline inspection.
-                    </p>
-                  )}
-                </div>
-              </div>
+              <PipelineInspector
+                page={activePage}
+                overlayPinned={inspectorOverlay}
+                onToggleOverlay={() => setInspectorOverlay((v) => !v)}
+                onInspectBlock={(block) => {
+                  if (block?.box) {
+                    canvasRef.current?.focusOnBoxes([block.box], []);
+                  }
+                }}
+              />
             )}
           </div>
         </aside>
