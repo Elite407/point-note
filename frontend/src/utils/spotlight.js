@@ -1,7 +1,133 @@
 export const DEFAULT_SPOTLIGHT_PADDING = 8;
+export const AUTO_ZOOM_PADDING_RATIO = 0.2;
+export const AUTO_ZOOM_MIN_SCALE = 1.0;
+export const AUTO_ZOOM_MAX_SCALE = 2.5;
+const AUTO_ZOOM_EDGE_MARGIN_PX = 16;
+const AUTO_ZOOM_TOP_HEADROOM_PX = 28;
+const AUTO_ZOOM_MIN_COMBINED_SCALE = 1.15;
+const AUTO_ZOOM_MAX_DEP_RATIO = 0.6;
 
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
+}
+
+export function computeCenteredView(fitSize, viewport, scale = 1) {
+  return {
+    scale,
+    tx: (viewport.width - fitSize.width * scale) / 2,
+    ty: (viewport.height - fitSize.height * scale) / 2,
+  };
+}
+
+function unionBoxes(boxes) {
+  let ymin = Infinity;
+  let xmin = Infinity;
+  let ymax = -Infinity;
+  let xmax = -Infinity;
+  for (const box of boxes) {
+    if (box[0] < ymin) ymin = box[0];
+    if (box[1] < xmin) xmin = box[1];
+    if (box[2] > ymax) ymax = box[2];
+    if (box[3] > xmax) xmax = box[3];
+  }
+  return ymin <= ymax && xmin <= xmax ? [ymin, xmin, ymax, xmax] : null;
+}
+
+function fitScaleForBox(box, fitSize, viewport, paddingRatio, minScale, maxScale) {
+  const boxPxW = Math.max(1, ((box[3] - box[1]) / 1000) * fitSize.width);
+  const boxPxH = Math.max(1, ((box[2] - box[0]) / 1000) * fitSize.height);
+  const padFactor = 1 + paddingRatio * 2;
+  const availH = Math.max(40, viewport.height - AUTO_ZOOM_TOP_HEADROOM_PX);
+  const scaleX = viewport.width / (boxPxW * padFactor);
+  const scaleY = availH / (boxPxH * padFactor);
+  return clamp(Math.min(scaleX, scaleY), minScale, maxScale);
+}
+
+function clampAutoZoomAxis(rawOffset, scaledSize, viewportSize, edgeMargin) {
+  if (scaledSize <= viewportSize) {
+    return (viewportSize - scaledSize) / 2;
+  }
+  return clamp(rawOffset, viewportSize - scaledSize - edgeMargin, edgeMargin);
+}
+
+/**
+ * Compute a smooth auto-zoom transform { scale, tx, ty } framing primaryBoxes
+ * with ~20% breathing room per side. Includes dependencyBoxes when doing so keeps
+ * zoom within 60% of the primary-only scale (and >= 1.15x), so nearby tethers stay
+ * visible without shrinking far-apart steps down to full page.
+ * Falls back to framing dependencyBoxes when primaryBoxes is empty (cross-page view).
+ */
+export function computeFocusTransform(
+  primaryBoxes = [],
+  dependencyBoxes = [],
+  fitSize,
+  viewport,
+  {
+    paddingRatio = AUTO_ZOOM_PADDING_RATIO,
+    minScale = AUTO_ZOOM_MIN_SCALE,
+    maxScale = AUTO_ZOOM_MAX_SCALE,
+  } = {},
+) {
+  if (!fitSize?.width || !fitSize?.height || !viewport?.width || !viewport?.height) {
+    return { scale: 1, tx: 0, ty: 0 };
+  }
+
+  const normPrimary = (primaryBoxes || []).map((b) => normalizeDisplayBox(b)).filter(Boolean);
+  const normDeps = (dependencyBoxes || []).map((b) => normalizeDisplayBox(b)).filter(Boolean);
+
+  if (!normPrimary.length && !normDeps.length) {
+    return computeCenteredView(fitSize, viewport, 1);
+  }
+
+  const primaryUnion = normPrimary.length ? unionBoxes(normPrimary) : unionBoxes(normDeps);
+  const primaryScale = fitScaleForBox(
+    primaryUnion,
+    fitSize,
+    viewport,
+    paddingRatio,
+    minScale,
+    maxScale,
+  );
+
+  let targetBox = primaryUnion;
+  let targetScale = primaryScale;
+
+  if (normPrimary.length && normDeps.length) {
+    const combinedUnion = unionBoxes([...normPrimary, ...normDeps]);
+    const combinedScale = fitScaleForBox(
+      combinedUnion,
+      fitSize,
+      viewport,
+      paddingRatio,
+      minScale,
+      maxScale,
+    );
+    if (
+      combinedScale >= Math.max(minScale, primaryScale * AUTO_ZOOM_MAX_DEP_RATIO) &&
+      combinedScale >= AUTO_ZOOM_MIN_COMBINED_SCALE
+    ) {
+      targetBox = combinedUnion;
+      targetScale = combinedScale;
+    }
+  }
+
+  const centerPxX = ((targetBox[1] + targetBox[3]) / 2000) * fitSize.width;
+  const centerPxY = ((targetBox[0] + targetBox[2]) / 2000) * fitSize.height;
+  // Nudge center slightly lower in the viewport so a Step pill above ymin has headroom.
+  const targetViewportY = viewport.height / 2 + AUTO_ZOOM_TOP_HEADROOM_PX / 2;
+  const rawTx = viewport.width / 2 - centerPxX * targetScale;
+  const rawTy = targetViewportY - centerPxY * targetScale;
+
+  return {
+    scale: targetScale,
+    tx: clampAutoZoomAxis(rawTx, fitSize.width * targetScale, viewport.width, AUTO_ZOOM_EDGE_MARGIN_PX),
+    ty: clampAutoZoomAxis(
+      rawTy,
+      fitSize.height * targetScale,
+      viewport.height,
+      AUTO_ZOOM_EDGE_MARGIN_PX,
+    ),
+  };
 }
 
 /**

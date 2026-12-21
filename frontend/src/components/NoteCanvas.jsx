@@ -10,13 +10,27 @@ import {
 } from 'react';
 import { AlertTriangle, Move, RotateCcw } from 'lucide-react';
 import { SpotlightAnnotations, SpotlightMaskSvg } from './SpotlightOverlay.jsx';
-import { resolveSamePageDependencies } from '../utils/spotlight.js';
+import {
+  computeCenteredView,
+  computeFocusTransform,
+  resolveSamePageDependencies,
+} from '../utils/spotlight.js';
 
 export const MIN_ZOOM_SCALE = 0.5;
 export const MAX_ZOOM_SCALE = 3.0;
 const ZOOM_BUTTON_FACTOR = 1.15;
 const FIT_PADDING_PX = 24;
 const MIN_VISIBLE_PX = 72;
+const MANUAL_TRANSITION_MS = 220;
+const AUTO_ZOOM_TRANSITION_MS = 450;
+const TRANSITION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+function prefersReducedMotion() {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  );
+}
 
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
@@ -49,14 +63,6 @@ function computeFitSize(natW, natH, vw, vh) {
   };
 }
 
-function computeCenteredView(fitSize, viewport, scale = 1) {
-  return {
-    scale,
-    tx: (viewport.width - fitSize.width * scale) / 2,
-    ty: (viewport.height - fitSize.height * scale) / 2,
-  };
-}
-
 const NoteCanvas = forwardRef(function NoteCanvas(
   {
     page,
@@ -64,6 +70,7 @@ const NoteCanvas = forwardRef(function NoteCanvas(
     activeStep = null,
     highlightedRefs = [],
     spotlightEnabled = true,
+    autoZoom = true,
     circleMode = false,
     showDebugBlocks = false,
     onZoomChange,
@@ -82,9 +89,10 @@ const NoteCanvas = forwardRef(function NoteCanvas(
   });
   const [view, setView] = useState({ scale: 1, tx: 0, ty: 0 });
   const [isDragging, setIsDragging] = useState(false);
-  const [isAnimating, setIsAnimating] = useState(false);
+  const [transitionMs, setTransitionMs] = useState(0);
   const [imageError, setImageError] = useState(false);
   const hasUserMovedRef = useRef(false);
+  const prevFocusMetaRef = useRef({ key: '', pageTag: '', autoZoom });
   const animTimerRef = useRef(null);
 
   const fitSize = useMemo(
@@ -122,15 +130,20 @@ const NoteCanvas = forwardRef(function NoteCanvas(
     return () => observer.disconnect();
   }, []);
 
-  const triggerSmoothTransition = useCallback(() => {
+  const triggerSmoothTransition = useCallback((durationMs = MANUAL_TRANSITION_MS) => {
     if (animTimerRef.current) {
       window.clearTimeout(animTimerRef.current);
-    }
-    setIsAnimating(true);
-    animTimerRef.current = window.setTimeout(() => {
-      setIsAnimating(false);
       animTimerRef.current = null;
-    }, 220);
+    }
+    if (durationMs <= 0 || prefersReducedMotion()) {
+      setTransitionMs(0);
+      return;
+    }
+    setTransitionMs(durationMs);
+    animTimerRef.current = window.setTimeout(() => {
+      setTransitionMs(0);
+      animTimerRef.current = null;
+    }, durationMs);
   }, []);
 
   useEffect(() => {
@@ -141,24 +154,97 @@ const NoteCanvas = forwardRef(function NoteCanvas(
     };
   }, []);
 
-  // Re-center the stage whenever a new page loads or viewport resizes before manual pan/zoom.
+  const pagePrimaryBoxes = useMemo(() => {
+    if (!spotlightEnabled || !activeStep || !page) return [];
+    if (activeStep.page_number !== page.page_number) return [];
+    return activeStep.primary_boxes || [];
+  }, [spotlightEnabled, activeStep, page]);
+
+  const pageDependencyItems = useMemo(() => {
+    if (!spotlightEnabled || !activeStep || !page) return [];
+    return resolveSamePageDependencies(activeStep, page.page_number);
+  }, [spotlightEnabled, activeStep, page]);
+
+  const pageDependencyBoxes = useMemo(
+    () => pageDependencyItems.map((item) => item.box),
+    [pageDependencyItems],
+  );
+
+  const pageHighlightedRefs = useMemo(() => {
+    if (!page || !highlightedRefs?.length) return [];
+    return highlightedRefs.filter((item) => item?.page_number === page.page_number && item?.box);
+  }, [highlightedRefs, page]);
+
+  const pageHighlightBoxes = useMemo(
+    () => pageHighlightedRefs.map((item) => item.box),
+    [pageHighlightedRefs],
+  );
+
+  const pageTag = page ? `${sessionKey}::${page.page_number}` : '';
+  const hasFocusTarget = pagePrimaryBoxes.length > 0 || pageDependencyBoxes.length > 0;
+  const focusKey = useMemo(() => {
+    if (!pageTag) return '';
+    const pKey = pagePrimaryBoxes.map((b) => b.join(',')).join('|');
+    const dKey = pageDependencyBoxes.map((b) => b.join(',')).join('|');
+    return `${pageTag}::${activeStep?.step_number ?? ''}::${spotlightEnabled ? 1 : 0}::${autoZoom ? 1 : 0}::${pKey}::${dKey}`;
+  }, [
+    pageTag,
+    activeStep?.step_number,
+    spotlightEnabled,
+    autoZoom,
+    pagePrimaryBoxes,
+    pageDependencyBoxes,
+  ]);
+
+  // Keep viewport framed on the active beat when Auto-Zoom is On, or centered Full Page
+  // when Auto-Zoom is Off, without overriding manual user pan/zoom on the current step.
   useEffect(() => {
     if (!fitSize.width || !fitSize.height || !viewport.width || !viewport.height) return;
+    const prev = prevFocusMetaRef.current;
+    const focusChanged = prev.key !== focusKey;
+    const samePage = prev.pageTag !== '' && prev.pageTag === pageTag;
+    const autoZoomToggled = prev.key !== '' && prev.autoZoom !== autoZoom;
+
+    if (focusChanged) {
+      hasUserMovedRef.current = false;
+      prevFocusMetaRef.current = { key: focusKey, pageTag, autoZoom };
+    }
+
     if (!hasUserMovedRef.current) {
-      setView(computeCenteredView(fitSize, viewport, 1));
+      const shouldAnimate =
+        focusChanged &&
+        prev.key !== '' &&
+        (autoZoomToggled || samePage || (autoZoom && hasFocusTarget));
+      const nextView =
+        autoZoom && hasFocusTarget
+          ? computeFocusTransform(pagePrimaryBoxes, pageDependencyBoxes, fitSize, viewport)
+          : computeCenteredView(fitSize, viewport, 1);
+
+      triggerSmoothTransition(shouldAnimate ? AUTO_ZOOM_TRANSITION_MS : 0);
+      setView(nextView);
     } else {
-      setView((prev) => {
-        const clamped = clampPan(prev.tx, prev.ty, prev.scale, fitSize, viewport);
-        if (clamped.tx === prev.tx && clamped.ty === prev.ty) return prev;
-        return { ...prev, ...clamped };
+      setView((curr) => {
+        const clamped = clampPan(curr.tx, curr.ty, curr.scale, fitSize, viewport);
+        if (clamped.tx === curr.tx && clamped.ty === curr.ty) return curr;
+        return { ...curr, ...clamped };
       });
     }
-  }, [fitSize, viewport, sessionKey, page?.page_number]);
+  }, [
+    fitSize,
+    viewport,
+    focusKey,
+    pageTag,
+    autoZoom,
+    hasFocusTarget,
+    pagePrimaryBoxes,
+    pageDependencyBoxes,
+    triggerSmoothTransition,
+  ]);
 
   const zoomAtPoint = useCallback(
     (scaleOrUpdater, anchorX, anchorY, { smooth = false } = {}) => {
       hasUserMovedRef.current = true;
-      if (smooth) triggerSmoothTransition();
+      triggerSmoothTransition(smooth ? MANUAL_TRANSITION_MS : 0);
 
       setView((prev) => {
         const rawScale =
@@ -181,10 +267,28 @@ const NoteCanvas = forwardRef(function NoteCanvas(
   );
 
   const resetView = useCallback(() => {
-    hasUserMovedRef.current = false;
-    triggerSmoothTransition();
+    // Mark as manual override so Auto-Zoom stays on Full Page until the next step/toggle.
+    hasUserMovedRef.current = true;
+    triggerSmoothTransition(MANUAL_TRANSITION_MS);
     setView(computeCenteredView(fitSize, viewport, 1));
   }, [fitSize, viewport, triggerSmoothTransition]);
+
+  const focusOnBoxes = useCallback(
+    (primaryBoxes = [], dependencyBoxes = [], options = {}) => {
+      if (!fitSize.width || !fitSize.height || !viewport.width || !viewport.height) return;
+      hasUserMovedRef.current = true;
+      const nextView = computeFocusTransform(
+        primaryBoxes,
+        dependencyBoxes,
+        fitSize,
+        viewport,
+        options,
+      );
+      triggerSmoothTransition(AUTO_ZOOM_TRANSITION_MS);
+      setView(nextView);
+    },
+    [fitSize, viewport, triggerSmoothTransition],
+  );
 
   useImperativeHandle(
     ref,
@@ -194,9 +298,10 @@ const NoteCanvas = forwardRef(function NoteCanvas(
       zoomOut: () =>
         zoomAtPoint((s) => s / ZOOM_BUTTON_FACTOR, undefined, undefined, { smooth: true }),
       resetView,
+      focusOnBoxes,
       setZoomScale: (scale) => zoomAtPoint(scale, undefined, undefined, { smooth: true }),
     }),
-    [zoomAtPoint, resetView],
+    [zoomAtPoint, resetView, focusOnBoxes],
   );
 
   const zoomPct = Math.round(view.scale * 100);
@@ -238,7 +343,6 @@ const NoteCanvas = forwardRef(function NoteCanvas(
             ? event.deltaY * 100
             : event.deltaY;
       const factor = Math.exp(-clamp(normalizedDelta, -240, 240) * 0.0022);
-      setIsAnimating(false);
       zoomAtPoint((s) => s * factor, pointerX, pointerY, { smooth: false });
     };
 
@@ -248,7 +352,7 @@ const NoteCanvas = forwardRef(function NoteCanvas(
 
   function handlePointerDown(event) {
     if (circleMode || event.button !== 0) return;
-    setIsAnimating(false);
+    triggerSmoothTransition(0);
     dragStateRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -310,32 +414,6 @@ const NoteCanvas = forwardRef(function NoteCanvas(
     }
   }
 
-  const pagePrimaryBoxes = useMemo(() => {
-    if (!spotlightEnabled || !activeStep || !page) return [];
-    if (activeStep.page_number !== page.page_number) return [];
-    return activeStep.primary_boxes || [];
-  }, [spotlightEnabled, activeStep, page]);
-
-  const pageDependencyItems = useMemo(() => {
-    if (!spotlightEnabled || !activeStep || !page) return [];
-    return resolveSamePageDependencies(activeStep, page.page_number);
-  }, [spotlightEnabled, activeStep, page]);
-
-  const pageDependencyBoxes = useMemo(
-    () => pageDependencyItems.map((item) => item.box),
-    [pageDependencyItems],
-  );
-
-  const pageHighlightedRefs = useMemo(() => {
-    if (!page || !highlightedRefs?.length) return [];
-    return highlightedRefs.filter((item) => item?.page_number === page.page_number && item?.box);
-  }, [highlightedRefs, page]);
-
-  const pageHighlightBoxes = useMemo(
-    () => pageHighlightedRefs.map((item) => item.box),
-    [pageHighlightedRefs],
-  );
-
   if (!page) return null;
 
   const cursorClass = circleMode
@@ -386,7 +464,8 @@ const NoteCanvas = forwardRef(function NoteCanvas(
             height: `${fitSize.height}px`,
             transform: `translate3d(${view.tx}px, ${view.ty}px, 0) scale(${view.scale})`,
             transformOrigin: '0 0',
-            transition: isAnimating ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
+            transition:
+              transitionMs > 0 ? `transform ${transitionMs}ms ${TRANSITION_EASING}` : 'none',
           }}
           className="absolute top-0 left-0 will-change-transform rounded-lg bg-white shadow-md ring-1 ring-slate-900/10 overflow-hidden"
         >
