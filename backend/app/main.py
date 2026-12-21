@@ -110,6 +110,14 @@ logger = logging.getLogger(__name__)
 _SAFE_IMAGE_FILENAME_RE = re.compile(r"^page_\d{3}_(display|ink_mask)\.png$")
 _VALID_USER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _AUTH_COOKIE_NAME = "pn_session"
+_MISSING_KEY_DETAIL = (
+    "No Gemini API key configured. Add your Gemini API key in Settings (BYOK) "
+    "or configure GEMINI_API_KEY on the server."
+)
+
+
+def _is_missing_api_key_error(exc: Exception) -> bool:
+    return isinstance(exc, RuntimeError) and "No Gemini API key available" in str(exc)
 
 
 def _sum_usages(usages: list[TokenUsage]) -> TokenUsage:
@@ -775,7 +783,9 @@ def create_app(
                 except Exception as exc:
                     logger.exception("Async ingestion job %s failed", job_id)
                     safe_msg = (
-                        str(exc)
+                        _MISSING_KEY_DETAIL
+                        if _is_missing_api_key_error(exc)
+                        else str(exc)
                         if isinstance(
                             exc,
                             (
@@ -836,6 +846,8 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
+            if _is_missing_api_key_error(exc):
+                raise HTTPException(status_code=503, detail=_MISSING_KEY_DETAIL) from exc
             logger.exception("Ingestion failed for session %s", session_id)
             raise HTTPException(status_code=500, detail="Session ingestion failed.") from exc
 
@@ -1101,6 +1113,10 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            if _is_missing_api_key_error(exc):
+                raise HTTPException(status_code=503, detail=_MISSING_KEY_DETAIL) from exc
+            raise
 
     @application.post("/api/sessions/{session_id}/ask", response_model=AskResponse)
     async def circle_and_ask(
@@ -1243,6 +1259,10 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            if _is_missing_api_key_error(exc):
+                raise HTTPException(status_code=503, detail=_MISSING_KEY_DETAIL) from exc
+            raise
 
     @application.get("/api/quota", response_model=QuotaStatus)
     async def get_quota(

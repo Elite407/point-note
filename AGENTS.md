@@ -17,17 +17,17 @@ The following files and paths must **NEVER** be committed to Git, pushed to GitH
 
 ## 2. Git, Issue & PR Workflow (Mandatory)
 
-* **No Direct Commits to `main`:** `main` is protected. Use **Milestone-Based Branches (Option A)**—avoid creating tiny daily micro-PRs; instead group a complete coherent milestone onto one branch with multiple clean commits:
-  * `feat/<milestone-issue>-<short-slug>` (e.g., `feat/15-week1-core-pipeline`)
+* **No Direct Commits to `main`:** `main` is protected. Work on feature branches—either **Milestone-Based** (grouping coherent milestone commits) or **Task/Day-Based** when requested:
+  * `feat/<issue-number>-<short-slug>` (e.g., `feat/16-week2-day14-stepper`)
   * `fix/<issue-number>-<short-slug>`
   * `chore/<short-slug>`
 * **Milestone-Driven Issues:**
   * Every milestone corresponds to a GitHub Issue with explicit **Depends On / Blocked By** references.
-  * Reference the milestone issue in PR descriptions (`Closes #<id>`).
+  * Reference the issue in PR descriptions (`Closes #<id>` when completing a milestone, or `Part of #<id>` for incremental PRs).
 * **No Blind Staging:** NEVER run `git add .` or `git add -A`. Stage explicit paths only.
 * **PR Review & Merge Gate:**
   * Every PR must pass **all CI checks** (`backend-ci`, `secret-scan`, and `frontend-ci` when present).
-  * Every PR must undergo **GitHub Copilot Code Review** + final human review before merging into `main`.
+  * By default, wait for **GitHub Copilot Code Review** + final human review before merging into `main`; when the user explicitly instructs to merge directly after PR creation, merging is permitted once all CI checks pass.
 * **Line Endings:** Follow `.gitattributes` (`* text=auto eol=lf`).
 
 ---
