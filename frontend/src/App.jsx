@@ -607,8 +607,9 @@ export default function App() {
                     </ul>
                   ) : (
                     <p className="text-xs text-slate-500">
-                      No page blocks loaded yet. Detected regions (`P1_B1`, types, ink coverage %)
-                      appear here for live pipeline inspection.
+                      No page blocks loaded yet. Detected regions (
+                      <code className="font-mono text-slate-700">P1_B1</code>, types, ink coverage
+                      %) appear here for live pipeline inspection.
                     </p>
                   )}
                 </div>
