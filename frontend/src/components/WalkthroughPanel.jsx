@@ -15,6 +15,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import MathText from './MathText.jsx';
+import { getCrossPageDependencyRefs } from '../utils/spotlight.js';
 
 const TONE_OPTIONS = [
   { id: 'friend', label: 'Friend', hint: 'Warm, intuition-first buddy' },
@@ -43,6 +44,7 @@ function isEditableTarget(target) {
  */
 export default function WalkthroughPanel({
   steps = [],
+  pages = [],
   activeStepIndex = 0,
   activePage = null,
   activePageNumber = 1,
@@ -58,6 +60,8 @@ export default function WalkthroughPanel({
   onSelectLanguage,
   onGoToStep,
   onJumpToPage,
+  onInspectDependencyRef,
+  onReturnToStep,
   onGenerateWalkthrough,
   onOpenSettings,
   onOpenInspector,
@@ -86,9 +90,7 @@ export default function WalkthroughPanel({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [shortcutsDisabled, steps.length, safeIndex, onGoToStep]);
 
-  const crossPageRefs = (activeStep?.dependency_refs || []).filter(
-    (ref) => ref?.page_number && ref.page_number !== activeStep.page_number,
-  );
+  const crossPageRefs = getCrossPageDependencyRefs(activeStep, pages);
   const viewingDifferentPage =
     activeStep && activePageNumber && activePageNumber !== activeStep.page_number;
   const pageInkPct = activePage ? Math.round((activePage.ink_coverage || 0) * 100) : null;
@@ -288,7 +290,9 @@ export default function WalkthroughPanel({
           {viewingDifferentPage && (
             <button
               type="button"
-              onClick={() => onJumpToPage?.(activeStep.page_number)}
+              onClick={() =>
+                onReturnToStep ? onReturnToStep() : onJumpToPage?.(activeStep.page_number)
+              }
               className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
             >
               <ArrowLeft className="h-3 w-3 shrink-0" />
@@ -350,18 +354,23 @@ export default function WalkthroughPanel({
           {crossPageRefs.length > 0 && (
             <div className="space-y-1 pt-1">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">
-                Earlier Context
+                Cross-Page Dependencies
               </p>
               <div className="flex flex-wrap items-center gap-1.5">
                 {crossPageRefs.map((ref, idx) => (
                   <button
                     key={`${ref.block_id || idx}-${ref.page_number}`}
                     type="button"
-                    onClick={() => onJumpToPage?.(ref.page_number)}
-                    className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100 cursor-pointer"
+                    data-testid="cross-page-dep-badge"
+                    onClick={() =>
+                      onInspectDependencyRef
+                        ? onInspectDependencyRef(ref)
+                        : onJumpToPage?.(ref.page_number)
+                    }
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100 cursor-pointer transition-colors"
                   >
                     <Link2 className="h-3 w-3 text-amber-600 shrink-0" />
-                    <span>{ref.label || `Came from Page ${ref.page_number}`}</span>
+                    <span>{ref.displayLabel}</span>
                   </button>
                 ))}
               </div>
