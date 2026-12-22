@@ -1,19 +1,17 @@
 import { useEffect } from 'react';
 import {
-  AlertCircle,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Globe,
-  KeyRound,
   Layers,
   Link2,
   Loader2,
   Lock,
-  RefreshCw,
   Sparkles,
   UserRound,
 } from 'lucide-react';
+import ActionErrorBanner from './ActionErrorBanner.jsx';
 import MathText from './MathText.jsx';
 import { getCrossPageDependencyRefs } from '../utils/spotlight.js';
 
@@ -204,47 +202,16 @@ export default function WalkthroughPanel({
         </div>
       </div>
 
-      {/* Error Banner */}
-      {errorInfo && (
-        <div
-          role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 space-y-2"
-        >
-          <div className="flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
-            <p className="leading-relaxed">
-              {errorInfo.message}
-              {errorInfo.retryAfter != null && ` (Retry in ${errorInfo.retryAfter}s)`}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 pl-6">
-            {onGenerateWalkthrough && (
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => onGenerateWalkthrough(selectedTone, selectedLanguage)}
-                className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw className="h-3 w-3" />
-                <span>Retry</span>
-              </button>
-            )}
-            {(errorInfo.status === 401 || errorInfo.status === 402 || errorInfo.status === 503) &&
-              onOpenSettings && (
-                <button
-                  type="button"
-                  onClick={onOpenSettings}
-                  className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 cursor-pointer"
-                >
-                  <KeyRound className="h-3 w-3" />
-                  <span>
-                    {errorInfo.status === 402 ? 'Switch to BYOK' : 'Open Settings / BYOK'}
-                  </span>
-                </button>
-              )}
-          </div>
-        </div>
-      )}
+      <ActionErrorBanner
+        errorInfo={errorInfo}
+        loading={loading}
+        onRetry={
+          onGenerateWalkthrough
+            ? () => onGenerateWalkthrough(selectedTone, selectedLanguage)
+            : null
+        }
+        onOpenSettings={onOpenSettings}
+      />
 
       {/* Loading / Step Card / Empty State */}
       {loading ? (
