@@ -12,4 +12,4 @@ opencv-python-headless>=5.1.0.95
 numpy>=2.0.0
 pytest>=8.3.0
 httpx>=0.27.0
-ruff>=0.8.0
+ruff>=0.17.8
