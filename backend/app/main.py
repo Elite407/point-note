@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import logging
+import os
 import re
 import secrets
 import shutil
@@ -658,6 +659,7 @@ def create_app(
             "status": "ok",
             "app": cfg.app_name,
             "gemini_configured": "yes" if bool(cfg.gemini_api_key) else "no",
+            "async_jobs_supported": "no" if os.environ.get("VERCEL") else "yes",
         }
 
     @application.get("/static/sessions/{session_id}/{filename}")

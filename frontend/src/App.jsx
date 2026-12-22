@@ -16,10 +16,13 @@ import {
 } from 'lucide-react';
 import {
   ensureAuthSession,
+  fetchHealth,
   fetchQuota,
+  generateWalkthrough,
   getSession,
   getSessionByokHint,
   getSessionByokKey,
+  getSessionTrace,
   listSessions,
 } from './api/client.js';
 import NoteCanvas, { MAX_ZOOM_SCALE, MIN_ZOOM_SCALE } from './components/NoteCanvas.jsx';
@@ -47,6 +50,10 @@ export default function App() {
 
   const [quota, setQuota] = useState(null);
   const [quotaLoading, setQuotaLoading] = useState(true);
+  const [asyncJobsSupported, setAsyncJobsSupported] = useState(true);
+  const [pipelineTrace, setPipelineTrace] = useState(null);
+  const [walkthroughLoading, setWalkthroughLoading] = useState(false);
+  const [walkthroughError, setWalkthroughError] = useState(null);
   const [workspaceError, setWorkspaceError] = useState('');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
@@ -65,6 +72,28 @@ export default function App() {
 
   const loadAbortRef = useRef(null);
   const selectAbortRef = useRef(null);
+  const traceAbortRef = useRef(null);
+  const walkthroughAbortRef = useRef(null);
+
+  const loadSessionTrace = useCallback(async (sessionId) => {
+    traceAbortRef.current?.abort();
+    if (!sessionId) {
+      setPipelineTrace(null);
+      return;
+    }
+    const controller = new AbortController();
+    traceAbortRef.current = controller;
+    try {
+      const trace = await getSessionTrace(sessionId, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setPipelineTrace(trace);
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError' && !controller.signal.aborted) {
+        setPipelineTrace(null);
+      }
+    }
+  }, []);
 
   const loadWorkspaceData = useCallback(async (sessionId = null) => {
     loadAbortRef.current?.abort();
@@ -74,11 +103,16 @@ export default function App() {
     setQuotaLoading(true);
     try {
       await ensureAuthSession({ signal: controller.signal });
-      const [quotaRes, sessionsRes] = await Promise.allSettled([
+      const [healthRes, quotaRes, sessionsRes] = await Promise.allSettled([
+        fetchHealth({ signal: controller.signal }),
         fetchQuota(sessionId, { signal: controller.signal }),
         listSessions({ signal: controller.signal }),
       ]);
       if (controller.signal.aborted) return;
+
+      if (healthRes.status === 'fulfilled' && healthRes.value) {
+        setAsyncJobsSupported(healthRes.value.async_jobs_supported !== 'no');
+      }
 
       if (quotaRes.status === 'fulfilled') {
         setQuota(quotaRes.value);
@@ -105,25 +139,83 @@ export default function App() {
     return () => {
       loadAbortRef.current?.abort();
       selectAbortRef.current?.abort();
+      traceAbortRef.current?.abort();
+      walkthroughAbortRef.current?.abort();
     };
   }, [loadWorkspaceData]);
+
+  const handleGenerateWalkthrough = useCallback(
+    async (tone = selectedTone, language = selectedLanguage, targetSession = activeSession) => {
+      if (!targetSession?.session_id) return;
+      walkthroughAbortRef.current?.abort();
+      const controller = new AbortController();
+      walkthroughAbortRef.current = controller;
+
+      const targetSessionId = targetSession.session_id;
+      setWalkthroughLoading(true);
+      setWalkthroughError(null);
+      try {
+        const variant = await generateWalkthrough(targetSessionId, tone, language, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        const variantKey = `${variant?.tone || tone}_${variant?.language || language}`;
+        setActiveSession((curr) => {
+          if (!curr || curr.session_id !== targetSessionId) return curr;
+          return {
+            ...curr,
+            walkthroughs: {
+              ...(curr.walkthroughs || {}),
+              [variantKey]: variant,
+            },
+          };
+        });
+        setActiveStepIndex(0);
+        const firstPage = variant?.steps?.[0]?.page_number;
+        if (firstPage) {
+          setActivePageNumber(firstPage);
+        }
+        void loadWorkspaceData(targetSessionId);
+        void loadSessionTrace(targetSessionId);
+      } catch (err) {
+        if (err?.name !== 'AbortError' && !controller.signal.aborted) {
+          setWalkthroughError({
+            message: err?.message || 'Failed to generate walkthrough.',
+            status: err?.status ?? 500,
+            retryAfter: err?.retryAfter ?? null,
+          });
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setWalkthroughLoading(false);
+        }
+      }
+    },
+    [selectedTone, selectedLanguage, activeSession, loadWorkspaceData, loadSessionTrace],
+  );
 
   async function handleSelectSession(sessionId) {
     if (!sessionId) return;
     selectAbortRef.current?.abort();
+    walkthroughAbortRef.current?.abort();
     const controller = new AbortController();
     selectAbortRef.current = controller;
 
     setWorkspaceError('');
+    setWalkthroughLoading(false);
+    setWalkthroughError(null);
     try {
       const loaded = await getSession(sessionId, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setActiveSession(loaded);
       setActivePageNumber(loaded.pages?.[0]?.page_number || 1);
       setActiveStepIndex(0);
+      setSelectedTone('friend');
+      setSelectedLanguage('english');
       setSelectedRegion(null);
       setCircleMode(false);
-      await loadWorkspaceData(sessionId);
+      await Promise.all([loadWorkspaceData(sessionId), loadSessionTrace(sessionId)]);
     } catch (err) {
       if (err?.name !== 'AbortError') {
         setWorkspaceError(err?.message || 'Unable to load the selected study session.');
@@ -133,9 +225,16 @@ export default function App() {
 
   function handleNewNotesClick() {
     selectAbortRef.current?.abort();
+    walkthroughAbortRef.current?.abort();
+    traceAbortRef.current?.abort();
     setActiveSession(null);
+    setPipelineTrace(null);
     setActivePageNumber(1);
     setActiveStepIndex(0);
+    setSelectedTone('friend');
+    setSelectedLanguage('english');
+    setWalkthroughLoading(false);
+    setWalkthroughError(null);
     setSelectedRegion(null);
     setCircleMode(false);
     setZoomPct(100);
@@ -146,14 +245,23 @@ export default function App() {
 
   async function handleSessionReady(createdSession) {
     if (!createdSession) return;
+    walkthroughAbortRef.current?.abort();
     setActiveSession(createdSession);
     setActivePageNumber(createdSession.pages?.[0]?.page_number || 1);
     setActiveStepIndex(0);
+    setSelectedTone('friend');
+    setSelectedLanguage('english');
+    setWalkthroughError(null);
     setSelectedRegion(null);
     setCircleMode(false);
+    setSidebarTab('walkthrough');
     setZoomPct(100);
     setWorkspaceError('');
-    await loadWorkspaceData(createdSession.session_id);
+    void loadWorkspaceData(createdSession.session_id);
+    void loadSessionTrace(createdSession.session_id);
+    if (!createdSession.walkthroughs?.friend_english?.steps?.length) {
+      void handleGenerateWalkthrough('friend', 'english', createdSession);
+    }
   }
 
   const handleSelectRegion = useCallback((region) => {
@@ -166,14 +274,7 @@ export default function App() {
     const variants = activeSession?.walkthroughs;
     if (!variants || typeof variants !== 'object') return [];
     const preferredKey = `${selectedTone}_${selectedLanguage}`;
-    if (variants[preferredKey]?.steps?.length) {
-      return variants[preferredKey].steps;
-    }
-    if (variants.friend_english?.steps?.length) {
-      return variants.friend_english.steps;
-    }
-    const firstPopulated = Object.values(variants).find((v) => v?.steps?.length > 0);
-    return firstPopulated?.steps || [];
+    return variants[preferredKey]?.steps || [];
   }, [activeSession, selectedTone, selectedLanguage]);
 
   const safeStepIndex = Math.min(activeStepIndex, Math.max(0, activeSteps.length - 1));
@@ -359,6 +460,7 @@ export default function App() {
               <div className="p-4 w-full flex justify-center overflow-auto max-h-full">
                 <UploadDropzone
                   maxPagesPerSession={quota?.max_pages_per_session ?? 5}
+                  asyncJobsSupported={asyncJobsSupported}
                   onSessionReady={handleSessionReady}
                   onOpenSettings={() => setIsSettingsOpen(true)}
                 />
@@ -415,17 +517,31 @@ export default function App() {
               <WalkthroughPanel
                 steps={activeSteps}
                 activeStepIndex={safeStepIndex}
+                activePage={activePage}
                 activePageNumber={activePage?.page_number || 1}
                 hasSession={Boolean(activeSession)}
+                loading={walkthroughLoading}
+                errorInfo={walkthroughError}
                 selectedTone={selectedTone}
                 selectedLanguage={selectedLanguage}
                 allowedTones={quota?.allowed_tones || ['friend']}
                 allowedLanguages={quota?.allowed_languages || ['english']}
                 shortcutsDisabled={isSettingsOpen}
-                onSelectTone={setSelectedTone}
-                onSelectLanguage={setSelectedLanguage}
+                onSelectTone={(tone) => {
+                  setSelectedTone(tone);
+                  setActiveStepIndex(0);
+                  setWalkthroughError(null);
+                }}
+                onSelectLanguage={(lang) => {
+                  setSelectedLanguage(lang);
+                  setActiveStepIndex(0);
+                  setWalkthroughError(null);
+                }}
                 onGoToStep={goToStep}
                 onJumpToPage={setActivePageNumber}
+                onGenerateWalkthrough={handleGenerateWalkthrough}
+                onOpenSettings={() => setIsSettingsOpen(true)}
+                onOpenInspector={() => setSidebarTab('debug')}
               />
             )}
 
@@ -519,6 +635,7 @@ export default function App() {
             {sidebarTab === 'debug' && (
               <PipelineInspector
                 page={activePage}
+                trace={pipelineTrace}
                 overlayPinned={inspectorOverlay}
                 onToggleOverlay={() => setInspectorOverlay((v) => !v)}
                 onInspectBlock={(block) => {

@@ -1,11 +1,16 @@
 import { useEffect } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Globe,
+  KeyRound,
+  Layers,
   Link2,
+  Loader2,
   Lock,
+  RefreshCw,
   Sparkles,
   UserRound,
 } from 'lucide-react';
@@ -39,8 +44,11 @@ function isEditableTarget(target) {
 export default function WalkthroughPanel({
   steps = [],
   activeStepIndex = 0,
+  activePage = null,
   activePageNumber = 1,
   hasSession = false,
+  loading = false,
+  errorInfo = null,
   selectedTone = 'friend',
   selectedLanguage = 'english',
   allowedTones = ['friend'],
@@ -50,6 +58,9 @@ export default function WalkthroughPanel({
   onSelectLanguage,
   onGoToStep,
   onJumpToPage,
+  onGenerateWalkthrough,
+  onOpenSettings,
+  onOpenInspector,
 }) {
   const safeIndex = Math.min(activeStepIndex, Math.max(0, steps.length - 1));
   const activeStep = steps[safeIndex] || null;
@@ -80,9 +91,39 @@ export default function WalkthroughPanel({
   );
   const viewingDifferentPage =
     activeStep && activePageNumber && activePageNumber !== activeStep.page_number;
+  const pageInkPct = activePage ? Math.round((activePage.ink_coverage || 0) * 100) : null;
+  const pageInkPass = pageInkPct != null && pageInkPct >= 85;
+  const activeToneLabel = TONE_OPTIONS.find((t) => t.id === selectedTone)?.label || selectedTone;
+  const activeLangLabel =
+    LANGUAGE_OPTIONS.find((l) => l.id === selectedLanguage)?.label || selectedLanguage;
 
   return (
     <div className="space-y-3">
+      {/* Live Page Coverage & Block Summary Strip */}
+      {activePage && (
+        <button
+          type="button"
+          onClick={() => onOpenInspector?.()}
+          title="Inspect Stage 2 blocks and execution trace in Pipeline Debug"
+          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-center justify-between gap-2 text-[11px] hover:border-indigo-200 hover:bg-indigo-50/30 transition-colors cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+            <Layers className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+            <span>
+              Page {activePage.page_number} · {activePage.blocks?.length || 0} blocks
+            </span>
+          </span>
+          <span
+            data-testid="walkthrough-ink-badge"
+            className={`rounded-full px-2 py-0.5 font-semibold tabular-nums ${
+              pageInkPass ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+            }`}
+          >
+            Ink {pageInkPct}%
+          </span>
+        </button>
+      )}
+
       {/* Tone × Language Switcher */}
       <div className="rounded-xl border border-slate-200 bg-slate-50/75 p-3 space-y-2.5">
         <div className="space-y-1.5">
@@ -161,8 +202,68 @@ export default function WalkthroughPanel({
         </div>
       </div>
 
-      {/* Step Card or Empty State */}
-      {activeStep ? (
+      {/* Error Banner */}
+      {errorInfo && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 space-y-2"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+            <p className="leading-relaxed">
+              {errorInfo.message}
+              {errorInfo.retryAfter != null && ` (Retry in ${errorInfo.retryAfter}s)`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pl-6">
+            {onGenerateWalkthrough && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => onGenerateWalkthrough(selectedTone, selectedLanguage)}
+                className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>Retry</span>
+              </button>
+            )}
+            {(errorInfo.status === 401 || errorInfo.status === 402 || errorInfo.status === 503) &&
+              onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 cursor-pointer"
+                >
+                  <KeyRound className="h-3 w-3" />
+                  <span>
+                    {errorInfo.status === 402 ? 'Switch to BYOK' : 'Open Settings / BYOK'}
+                  </span>
+                </button>
+              )}
+          </div>
+        </div>
+      )}
+
+      {/* Loading / Step Card / Empty State */}
+      {loading ? (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="walkthrough-loading"
+          className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-5 text-center space-y-2.5"
+        >
+          <Loader2 className="h-6 w-6 text-indigo-600 animate-spin mx-auto" />
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-indigo-950">
+              Generating {activeToneLabel} · {activeLangLabel} Walkthrough…
+            </p>
+            <p className="text-[11px] text-indigo-800/80 leading-relaxed">
+              Stage 3 plans the dependency DAG &amp; Teaching Beats, then Stage 4 writes grounded
+              step explanations.
+            </p>
+          </div>
+        </div>
+      ) : activeStep ? (
         <div
           data-testid="walkthrough-step-card"
           className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3"
@@ -290,18 +391,32 @@ export default function WalkthroughPanel({
           </div>
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
-            Walkthrough Panel
-          </p>
-          <h2 className="text-sm font-semibold text-slate-900">
-            Step-by-Step Grounded Explanations
-          </h2>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            {hasSession
-              ? 'No walkthrough cached for this session yet. Generation wiring connects to POST /api/sessions/{id}/walkthrough in Day 15.'
-              : 'Once notes are uploaded, Teaching Beats from Stage 3 & Stage 4 render here with KaTeX math, ← / → keyboard navigation, and auto page-flipping.'}
-          </p>
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
+              Walkthrough Panel
+            </p>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Step-by-Step Grounded Explanations
+            </h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {hasSession
+                ? `No walkthrough cached for ${activeToneLabel} · ${activeLangLabel} yet. Run Stages 3 & 4 to generate grounded steps.`
+                : 'Once notes are uploaded, Teaching Beats from Stage 3 & Stage 4 render here with KaTeX math, ← / → keyboard navigation, and auto page-flipping.'}
+            </p>
+          </div>
+          {hasSession && onGenerateWalkthrough && (
+            <button
+              type="button"
+              onClick={() => onGenerateWalkthrough(selectedTone, selectedLanguage)}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors shadow-xs cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>
+                Generate {activeToneLabel} · {activeLangLabel} Walkthrough
+              </span>
+            </button>
+          )}
         </div>
       )}
     </div>

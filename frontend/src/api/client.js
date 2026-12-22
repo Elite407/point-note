@@ -118,6 +118,10 @@ async function requestJson(url, options = {}) {
   return payload;
 }
 
+export function fetchHealth({ signal } = {}) {
+  return requestJson('/health', { signal });
+}
+
 export async function ensureAuthSession({ signal } = {}) {
   try {
     return await requestJson('/api/auth/session', { method: 'POST', signal });
@@ -208,11 +212,17 @@ export function subscribeToJobEvents(jobId, { onEvent, onError } = {}) {
   return () => source.close();
 }
 
-export function generateWalkthrough(sessionId, tone = 'friend', language = 'english') {
+export function generateWalkthrough(
+  sessionId,
+  tone = 'friend',
+  language = 'english',
+  { signal } = {},
+) {
   const params = new URLSearchParams({ tone, language });
   return requestJson(`/api/sessions/${encodeURIComponent(sessionId)}/walkthrough?${params}`, {
     method: 'POST',
     includeByokHeader: true,
+    signal,
   });
 }
 

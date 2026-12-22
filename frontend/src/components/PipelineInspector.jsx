@@ -1,12 +1,20 @@
-import { Eye, EyeOff, Focus, Layers, ScanSearch } from 'lucide-react';
+import { Activity, Eye, EyeOff, Focus, Layers, ScanSearch } from 'lucide-react';
+
+const STATUS_BADGE = {
+  passed: 'bg-emerald-100 text-emerald-800',
+  repaired: 'bg-amber-100 text-amber-800',
+  skipped: 'bg-slate-100 text-slate-600',
+  failed: 'bg-rose-100 text-rose-800',
+};
 
 /**
- * Day 14 Pipeline Inspector:
+ * Day 14–15 Pipeline Inspector:
  * Live Stage 2 Page Block Registry + Gate 1/2 diagnostics + persistent canvas overlay toggle
- * so developers and reviewers can inspect P1_B1.. blocks, types, and ink coverage across tabs.
+ * + live Stage 1–4 execution trace telemetry from GET /api/sessions/{id}/trace.
  */
 export default function PipelineInspector({
   page = null,
+  trace = null,
   overlayPinned = false,
   onToggleOverlay,
   onInspectBlock,
@@ -15,6 +23,7 @@ export default function PipelineInspector({
   const inkPct = Math.round((page?.ink_coverage || 0) * 100);
   const hiResCount = blocks.filter((b) => b?.needs_hires_read || b?.exact_content).length;
   const inkPass = inkPct >= 85;
+  const events = trace?.events || [];
 
   return (
     <div className="space-y-3">
@@ -94,6 +103,39 @@ export default function PipelineInspector({
           </div>
         )}
       </div>
+
+      {/* Live Execution Trace */}
+      {events.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <Activity className="h-3 w-3 text-indigo-600" />
+            <span>Pipeline Execution Trace</span>
+          </div>
+          <ul className="space-y-1.5">
+            {events.map((evt, idx) => (
+              <li
+                key={`${evt.stage}-${idx}`}
+                className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      STATUS_BADGE[evt.status] || STATUS_BADGE.skipped
+                    }`}
+                  >
+                    {evt.status}
+                  </span>
+                  <span className="font-mono font-medium text-slate-800 truncate">{evt.stage}</span>
+                </div>
+                <div className="shrink-0 text-[10px] text-slate-500 tabular-nums">
+                  {Math.round(evt.duration_ms || 0)}ms
+                  {(evt.tokens?.total_tokens || 0) > 0 && ` · ${evt.tokens.total_tokens} tok`}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Block List */}
       {blocks.length > 0 ? (
