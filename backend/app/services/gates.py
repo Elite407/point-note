@@ -31,6 +31,7 @@ _STRUCTURAL_NUMBER_RE = re.compile(
     r"\b(?:page|step|beat|row|rows|col|cols|column|columns|line|lines)[-\s]+\d+\b",
     re.IGNORECASE,
 )
+_BLOCK_ID_RE = re.compile(r"\bP\d+_B\d+\b")
 _ORDINAL_RE = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
 _UNSPACED_MINUS_RE = re.compile(r"(?<=[A-Za-z)])-(?=\d)")
 _STANDALONE_NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_])-?\d+(?:\.\d+)?(?![A-Za-z0-9_])")
@@ -77,6 +78,7 @@ class Gate4Report:
     max_words: int
     brevity_ok: bool
     ungrounded_numbers: list[str] = field(default_factory=list)
+    phantom_block_ids: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         """Return a concise summary of Gate 4 issues."""
@@ -85,6 +87,8 @@ class Gate4Report:
             issues.append(f"Explanation too long ({self.word_count} > {self.max_words} words)")
         if self.ungrounded_numbers:
             issues.append(f"Ungrounded numbers not in exact_content: {self.ungrounded_numbers}")
+        if self.phantom_block_ids:
+            issues.append(f"Phantom block_ids not in registry: {self.phantom_block_ids}")
         return "; ".join(issues) if issues else "ok"
 
 
@@ -396,8 +400,9 @@ def validate_walkthrough_step(
     *,
     tone: ToneType,
     grounded_texts: list[str],
+    valid_block_ids: set[str] | None = None,
 ) -> Gate4Report:
-    """Run deterministic Gate 4 brevity and numeric grounding checks on one WalkthroughStep."""
+    """Run deterministic Gate 4 brevity, numeric grounding, and phantom block_id checks."""
     max_words = TONE_MAX_WORDS[tone]
     words = count_words(step.explanation)
     brevity_ok = words <= max_words
@@ -413,13 +418,25 @@ def validate_walkthrough_step(
         if token not in grounded_nums and token not in ungrounded:
             ungrounded.append(token)
 
-    passed = brevity_ok and len(ungrounded) == 0
+    phantom_block_ids: list[str] = []
+    if valid_block_ids is not None:
+        cited_ids = [
+            *step.primary_block_ids,
+            *step.dependency_block_ids,
+            *_BLOCK_ID_RE.findall(combined_step_text),
+        ]
+        for bid in cited_ids:
+            if bid not in valid_block_ids and bid not in phantom_block_ids:
+                phantom_block_ids.append(bid)
+
+    passed = brevity_ok and len(ungrounded) == 0 and len(phantom_block_ids) == 0
     return Gate4Report(
         passed=passed,
         word_count=words,
         max_words=max_words,
         brevity_ok=brevity_ok,
         ungrounded_numbers=ungrounded,
+        phantom_block_ids=phantom_block_ids,
     )
 
 
