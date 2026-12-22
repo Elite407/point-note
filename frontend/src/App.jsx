@@ -15,6 +15,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {
+  askCircleQuestion,
   ensureAuthSession,
   fetchHealth,
   fetchQuota,
@@ -25,6 +26,7 @@ import {
   getSessionTrace,
   listSessions,
 } from './api/client.js';
+import AskPanel from './components/AskPanel.jsx';
 import NoteCanvas, { MAX_ZOOM_SCALE, MIN_ZOOM_SCALE } from './components/NoteCanvas.jsx';
 import PageStrip from './components/PageStrip.jsx';
 import PipelineInspector from './components/PipelineInspector.jsx';
@@ -69,11 +71,28 @@ export default function App() {
   const [autoZoom, setAutoZoom] = useState(true);
   const [circleMode, setCircleMode] = useState(false);
   const [selectedRegion, setSelectedRegion] = useState(null);
+  const [highlightedRefs, setHighlightedRefs] = useState([]);
+  const [askMessages, setAskMessages] = useState([]);
+  const [pendingAskQuestion, setPendingAskQuestion] = useState('');
+  const [lastAskQuestion, setLastAskQuestion] = useState('');
+  const [askLoading, setAskLoading] = useState(false);
+  const [askError, setAskError] = useState(null);
 
   const loadAbortRef = useRef(null);
   const selectAbortRef = useRef(null);
   const traceAbortRef = useRef(null);
   const walkthroughAbortRef = useRef(null);
+  const askAbortRef = useRef(null);
+
+  const resetAskState = useCallback(() => {
+    askAbortRef.current?.abort();
+    setAskMessages([]);
+    setPendingAskQuestion('');
+    setLastAskQuestion('');
+    setAskLoading(false);
+    setAskError(null);
+    setHighlightedRefs([]);
+  }, []);
 
   const loadSessionTrace = useCallback(async (sessionId) => {
     traceAbortRef.current?.abort();
@@ -141,6 +160,7 @@ export default function App() {
       selectAbortRef.current?.abort();
       traceAbortRef.current?.abort();
       walkthroughAbortRef.current?.abort();
+      askAbortRef.current?.abort();
     };
   }, [loadWorkspaceData]);
 
@@ -215,6 +235,7 @@ export default function App() {
       setSelectedLanguage('english');
       setSelectedRegion(null);
       setCircleMode(false);
+      resetAskState();
       await Promise.all([loadWorkspaceData(sessionId), loadSessionTrace(sessionId)]);
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -237,6 +258,7 @@ export default function App() {
     setWalkthroughError(null);
     setSelectedRegion(null);
     setCircleMode(false);
+    resetAskState();
     setZoomPct(100);
     setCanResetView(false);
     setWorkspaceError('');
@@ -254,6 +276,7 @@ export default function App() {
     setWalkthroughError(null);
     setSelectedRegion(null);
     setCircleMode(false);
+    resetAskState();
     setSidebarTab('walkthrough');
     setZoomPct(100);
     setWorkspaceError('');
@@ -264,10 +287,108 @@ export default function App() {
     }
   }
 
-  const handleSelectRegion = useCallback((region) => {
-    setSelectedRegion(region);
-    setCircleMode(false);
-    setSidebarTab('ask');
+  const handleSelectRegion = useCallback(
+    (region) => {
+      setSelectedRegion((prev) => {
+        const sameRegion =
+          prev &&
+          region &&
+          prev.page_number === region.page_number &&
+          prev.box.join(',') === region.box.join(',');
+        if (!sameRegion) {
+          resetAskState();
+        }
+        return region;
+      });
+      setCircleMode(false);
+      setSidebarTab('ask');
+    },
+    [resetAskState],
+  );
+
+  const handleAskQuestion = useCallback(
+    async (questionText) => {
+      const trimmed = (questionText || '').trim();
+      if (!trimmed || !activeSession?.session_id || !selectedRegion) return;
+
+      askAbortRef.current?.abort();
+      const controller = new AbortController();
+      askAbortRef.current = controller;
+
+      const targetSessionId = activeSession.session_id;
+      const historyPayload = askMessages.slice(-12).map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
+
+      setPendingAskQuestion(trimmed);
+      setLastAskQuestion(trimmed);
+      setAskLoading(true);
+      setAskError(null);
+
+      try {
+        const res = await askCircleQuestion(
+          targetSessionId,
+          {
+            page_number: selectedRegion.page_number,
+            selected_box: selectedRegion.box,
+            question: trimmed,
+            tone: selectedTone,
+            language: selectedLanguage,
+            conversation_history: historyPayload,
+          },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+
+        setAskMessages((prev) => [
+          ...prev,
+          { role: 'user', content: trimmed },
+          {
+            role: 'assistant',
+            content: res.answer,
+            spatial_cue: res.spatial_cue,
+            reference_block_ids: res.reference_block_ids || [],
+            highlight_boxes: res.highlight_boxes || [],
+          },
+        ]);
+        setPendingAskQuestion('');
+        if (res.highlight_boxes?.length) {
+          setHighlightedRefs([res.highlight_boxes[0]]);
+          setActivePageNumber(res.highlight_boxes[0].page_number);
+        }
+        void loadWorkspaceData(targetSessionId);
+        void loadSessionTrace(targetSessionId);
+      } catch (err) {
+        if (err?.name !== 'AbortError' && !controller.signal.aborted) {
+          setPendingAskQuestion('');
+          setAskError({
+            message: err?.message || 'Unable to answer question for this region.',
+            status: err?.status ?? 500,
+            retryAfter: err?.retryAfter ?? null,
+          });
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setAskLoading(false);
+        }
+      }
+    },
+    [
+      activeSession,
+      selectedRegion,
+      askMessages,
+      selectedTone,
+      selectedLanguage,
+      loadWorkspaceData,
+      loadSessionTrace,
+    ],
+  );
+
+  const handleHighlightRef = useCallback((ref) => {
+    if (!ref?.box) return;
+    setHighlightedRefs([ref]);
+    setActivePageNumber(ref.page_number);
   }, []);
 
   const activeSteps = useMemo(() => {
@@ -284,6 +405,7 @@ export default function App() {
     (nextIndex) => {
       const clamped = Math.max(0, Math.min(activeSteps.length - 1, nextIndex));
       setActiveStepIndex(clamped);
+      setHighlightedRefs([]);
       const target = activeSteps[clamped];
       if (target?.page_number) {
         setActivePageNumber(target.page_number);
@@ -296,6 +418,10 @@ export default function App() {
     activeSession?.pages?.find((p) => p.page_number === activePageNumber) ||
     activeSession?.pages?.[0] ||
     null;
+
+  const displayedAskMessages = pendingAskQuestion
+    ? [...askMessages, { role: 'user', content: pendingAskQuestion }]
+    : askMessages;
 
   return (
     <div className="h-screen flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
@@ -446,6 +572,7 @@ export default function App() {
                 page={activePage}
                 sessionKey={activeSession?.session_id || ''}
                 activeStep={activeStep}
+                highlightedRefs={highlightedRefs}
                 spotlightEnabled={spotlightEnabled}
                 autoZoom={autoZoom}
                 circleMode={circleMode}
@@ -546,90 +673,34 @@ export default function App() {
             )}
 
             {sidebarTab === 'ask' && (
-              <div className="space-y-3">
-                {selectedRegion ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-                        <Crosshair className="h-3 w-3 shrink-0" />
-                        <span>
-                          {selectedRegion.block?.block_id
-                            ? `${selectedRegion.block.block_id} · ${selectedRegion.block.type}`
-                            : 'Custom Circled Spot'}
-                        </span>
-                      </span>
-                      <span className="rounded bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
-                        Page {selectedRegion.page_number}
-                      </span>
-                    </div>
-
-                    <div className="rounded-lg border border-amber-200/80 bg-white px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-slate-500 font-medium">Box [ymin, xmin, ymax, xmax]</span>
-                      <code className="font-mono font-semibold text-slate-800">
-                        [{selectedRegion.box.join(', ')}]
-                      </code>
-                    </div>
-
-                    {selectedRegion.block?.brief_content && (
-                      <p className="text-xs text-slate-700 leading-relaxed line-clamp-3">
-                        {selectedRegion.block.brief_content}
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (activePage?.page_number === selectedRegion.page_number) {
-                            canvasRef.current?.focusOnBoxes([selectedRegion.box], []);
-                          } else {
-                            setActivePageNumber(selectedRegion.page_number);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer"
-                      >
-                        <Focus className="h-3.5 w-3.5" />
-                        <span>Focus</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCircleMode(true)}
-                        className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-50 cursor-pointer"
-                      >
-                        <Crosshair className="h-3.5 w-3.5" />
-                        <span>Re-circle</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedRegion(null)}
-                        className="ml-auto inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        <span>Clear</span>
-                      </button>
-                    </div>
-
-                    <p className="text-[11px] text-slate-500 border-t border-amber-200/70 pt-2">
-                      Ready for Stage 5 high-res crop Q&amp;A (<code>POST /api/sessions/{'{id}'}/ask</code>) in Day 16.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-slate-200 bg-amber-50/50 p-4 space-y-1.5">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
-                      Circle &amp; Ask
-                    </p>
-                    <h2 className="text-sm font-semibold text-slate-900">
-                      Targeted High-Res Region Q&amp;A
-                    </h2>
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      Toggle <span className="font-medium">Circle a Spot</span> in the toolbar to
-                      drag a glowing box around any symbol, equation, or table cell—or{' '}
-                      <span className="font-medium">single-click any detected block</span> directly
-                      on the page in normal mode.
-                    </p>
-                  </div>
-                )}
-              </div>
+              <AskPanel
+                selectedRegion={selectedRegion}
+                messages={displayedAskMessages}
+                loading={askLoading}
+                errorInfo={askError}
+                activeHighlightRef={highlightedRefs[0] || null}
+                selectedTone={selectedTone}
+                selectedLanguage={selectedLanguage}
+                onAskQuestion={handleAskQuestion}
+                onRetryLast={lastAskQuestion ? () => handleAskQuestion(lastAskQuestion) : null}
+                onClearThread={resetAskState}
+                onHighlightRef={handleHighlightRef}
+                onClearHighlight={() => setHighlightedRefs([])}
+                onFocusRegion={() => {
+                  if (!selectedRegion) return;
+                  if (activePage?.page_number === selectedRegion.page_number) {
+                    canvasRef.current?.focusOnBoxes([selectedRegion.box], []);
+                  } else {
+                    setActivePageNumber(selectedRegion.page_number);
+                  }
+                }}
+                onStartRecircle={() => setCircleMode(true)}
+                onClearRegion={() => {
+                  setSelectedRegion(null);
+                  resetAskState();
+                }}
+                onOpenSettings={() => setIsSettingsOpen(true)}
+              />
             )}
 
             {sidebarTab === 'debug' && (

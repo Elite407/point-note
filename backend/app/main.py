@@ -1170,6 +1170,7 @@ def create_app(
             question=payload.question,
             tone=payload.tone,
             language=payload.language,
+            conversation_history=[(m.role, m.content) for m in payload.conversation_history],
         )
         cached_ask = await resolved_cache.get_json(c_key)
         if cached_ask is not None:
@@ -1228,6 +1229,7 @@ def create_app(
                                     details={
                                         "page_number": payload.page_number,
                                         "reference_block_ids": ask_res.reference_block_ids,
+                                        "history_turns": len(payload.conversation_history),
                                     },
                                 )
                             ],

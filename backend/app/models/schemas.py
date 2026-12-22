@@ -121,6 +121,13 @@ class SessionInfo(BaseModel):
     created_at: str = Field(min_length=1)
 
 
+class AskMessage(BaseModel):
+    """Single prior conversation turn for multi-turn Circle & Ask follow-ups."""
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
 class AskRequest(BaseModel):
     """Request payload for Stage 5 Circle & Ask queries."""
 
@@ -129,6 +136,7 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
     tone: ToneType = "friend"
     language: LanguageType = "english"
+    conversation_history: list[AskMessage] = Field(default_factory=list, max_length=12)
 
 
 class AskResponse(BaseModel):

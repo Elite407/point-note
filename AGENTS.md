@@ -25,9 +25,9 @@ The following files and paths must **NEVER** be committed to Git, pushed to GitH
   * Every milestone corresponds to a GitHub Issue with explicit **Depends On / Blocked By** references.
   * Reference the issue in PR descriptions (`Closes #<id>` when completing a milestone, or `Part of #<id>` for incremental PRs).
 * **No Blind Staging:** NEVER run `git add .` or `git add -A`. Stage explicit paths only.
-* **PR Review & Merge Gate:**
+* **PR Lifecycle & Merge Gate:**
   * Every PR must pass **all CI checks** (`backend-ci`, `secret-scan`, and `frontend-ci` when present).
-  * By default, wait for **GitHub Copilot Code Review** + final human review before merging into `main`; when the user explicitly instructs to merge directly after PR creation, merging is permitted once all CI checks pass.
+  * The agent is authorized to **open, merge (once all CI checks pass), and close PRs** when requested by the user. By default, leave new PRs open for **GitHub Copilot Code Review** + final human review unless the user explicitly asks to merge or close them.
 * **Line Endings:** Follow `.gitattributes` (`* text=auto eol=lf`).
 
 ---

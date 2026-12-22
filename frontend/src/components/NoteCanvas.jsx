@@ -200,12 +200,16 @@ const NoteCanvas = forwardRef(function NoteCanvas(
   );
 
   const pageTag = page ? `${sessionKey}::${page.page_number}` : '';
-  const hasFocusTarget = pagePrimaryBoxes.length > 0 || pageDependencyBoxes.length > 0;
+  const hasFocusTarget =
+    pagePrimaryBoxes.length > 0 ||
+    pageDependencyBoxes.length > 0 ||
+    pageHighlightBoxes.length > 0;
   const focusKey = useMemo(() => {
     if (!pageTag) return '';
     const pKey = pagePrimaryBoxes.map((b) => b.join(',')).join('|');
     const dKey = pageDependencyBoxes.map((b) => b.join(',')).join('|');
-    return `${pageTag}::${activeStep?.step_number ?? ''}::${spotlightEnabled ? 1 : 0}::${autoZoom ? 1 : 0}::${pKey}::${dKey}`;
+    const hKey = pageHighlightBoxes.map((b) => b.join(',')).join('|');
+    return `${pageTag}::${activeStep?.step_number ?? ''}::${spotlightEnabled ? 1 : 0}::${autoZoom ? 1 : 0}::${pKey}::${dKey}::${hKey}`;
   }, [
     pageTag,
     activeStep?.step_number,
@@ -213,10 +217,11 @@ const NoteCanvas = forwardRef(function NoteCanvas(
     autoZoom,
     pagePrimaryBoxes,
     pageDependencyBoxes,
+    pageHighlightBoxes,
   ]);
 
-  // Keep viewport framed on the active beat when Auto-Zoom is On, or centered Full Page
-  // when Auto-Zoom is Off, without overriding manual user pan/zoom on the current step.
+  // Keep viewport framed on the active beat (or pulsed Circle & Ask highlight ref) when
+  // Auto-Zoom is On, or centered Full Page when Off, without overriding manual pan/zoom.
   useEffect(() => {
     if (!fitSize.width || !fitSize.height || !viewport.width || !viewport.height) return;
     const prev = prevFocusMetaRef.current;
@@ -236,7 +241,9 @@ const NoteCanvas = forwardRef(function NoteCanvas(
         (autoZoomToggled || samePage || (autoZoom && hasFocusTarget));
       const nextView =
         autoZoom && hasFocusTarget
-          ? computeFocusTransform(pagePrimaryBoxes, pageDependencyBoxes, fitSize, viewport)
+          ? pageHighlightBoxes.length > 0
+            ? computeFocusTransform(pageHighlightBoxes, [], fitSize, viewport)
+            : computeFocusTransform(pagePrimaryBoxes, pageDependencyBoxes, fitSize, viewport)
           : computeCenteredView(fitSize, viewport, 1);
 
       triggerSmoothTransition(shouldAnimate ? AUTO_ZOOM_TRANSITION_MS : 0);
@@ -257,6 +264,7 @@ const NoteCanvas = forwardRef(function NoteCanvas(
     hasFocusTarget,
     pagePrimaryBoxes,
     pageDependencyBoxes,
+    pageHighlightBoxes,
     triggerSmoothTransition,
   ]);
 
