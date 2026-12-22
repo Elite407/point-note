@@ -1,0 +1,77 @@
+{
+  "page_id": "synth_06_theory_deadlock",
+  "image_file": "pages/synth_06_theory_deadlock.jpg",
+  "category": "handwritten_style_theory",
+  "source_origin": "synthetic",
+  "modality": "photo",
+  "group_id": null,
+  "page_number": 1,
+  "width": 1000,
+  "height": 1300,
+  "blocks": [
+    {
+      "block_id": "P1_B1",
+      "type": "title",
+      "box": [
+        31,
+        53,
+        85,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Title",
+      "exact_text": "Operating Systems: Deadlock & Coffman Conditions",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B2",
+      "type": "problem_statement",
+      "box": [
+        109,
+        53,
+        250,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Coffman conditions",
+      "exact_text": "Four necessary conditions for deadlock:\n1. Mutual Exclusion  (non-shareable resource)\n2. Hold and Wait     (holds >= 1, waits for another)\n3. No Preemption     (released voluntarily only)\n4. Circular Wait     (closed cycle of waits)",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B3",
+      "type": "diagram",
+      "box": [
+        301,
+        53,
+        583,
+        567
+      ],
+      "needs_hires_read": false,
+      "label": "Resource allocation cycle diagram",
+      "exact_text": "Cycle P1 -> R1 -> P2 -> R2 -> P1",
+      "reference_symbols": [],
+      "depends_on": [
+        "P1_B2"
+      ]
+    },
+    {
+      "block_id": "P1_B4",
+      "type": "margin_note",
+      "box": [
+        327,
+        617,
+        506,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Exam shortcut note",
+      "exact_text": "Single-instance rule:\nCycle in RAG implies\ndeadlock is guaranteed.",
+      "reference_symbols": [],
+      "depends_on": []
+    }
+  ],
+  "ask_queries": [],
+  "notes": ""
+}

@@ -1,0 +1,90 @@
+{
+  "dataset_version": "1.0.0",
+  "description": "PointNote Day 22 golden baseline dataset (12 synthetic pages covering all 9 BlockTypes, cross-page Dual Simplex dependencies, and Circle & Ask queries). Real handwritten photos can be added alongside these using README.md.",
+  "pages": [
+    {
+      "page_id": "synth_01_dual_simplex_p1",
+      "image_file": "pages/synth_01_dual_simplex_p1.jpg",
+      "label_file": "labels/synth_01_dual_simplex_p1.json",
+      "category": "math_table",
+      "source_origin": "synthetic"
+    },
+    {
+      "page_id": "synth_02_dual_simplex_p2",
+      "image_file": "pages/synth_02_dual_simplex_p2.jpg",
+      "label_file": "labels/synth_02_dual_simplex_p2.json",
+      "category": "math_table",
+      "source_origin": "synthetic"
+    },
+    {
+      "page_id": "synth_03_gaussian_matrix",
+      "image_file": "pages/synth_03_gaussian_matrix.jpg",
+      "label_file": "labels/synth_03_gaussian_matrix.json",
+      "category": "handwritten_style_math",
+      "source_origin": "synthetic"
+    },
+    {
+      "page_id": "synth_04_eigenvalues",
+      "image_file": "pages/synth_04_eigenvalues.jpg",
+      "label_file": "labels/synth_04_eigenvalues.json",
+      "category": "handwritten_style_math",
+      "source_origin": "synthetic"
+    },
+    {
+      "page_id": "synth_05_calculus_ibp",
+      "image_file": "pages/synth_05_calculus_ibp.jpg",
+      "label_file": "labels/synth_05_calculus_ibp.json",
+      "category": "handwritten_style_math",
+      "source_origin": "synthetic"
+    },
+    {
+      "page_id": "synth_06_theory_deadlock",
+      "image_file": "pages/synth_06_theory_deadlock.jpg",
+      "label_file": "labels/synth_06_theory_deadlock.json",
+      "category": "handwritten_style_theory",
+      "source_origin": "synthetic"
+    },
+    {
+      "page_id": "synth_07_dbms_normalization",
+      "image_file": "pages/synth_07_dbms_normalization.png",
+      "label_file": "labels/synth_07_dbms_normalization.json",
+      "category": "dense_pdf",
+      "source_origin": "synthetic"
+    },
+    {
+      "page_id": "synth_08_bayes_theorem",
+      "image_file": "pages/synth_08_bayes_theorem.png",
+      "label_file": "labels/synth_08_bayes_theorem.json",
+      "category": "dense_pdf",
+      "source_origin": "synthetic"
+    },
+    {
+      "page_id": "synth_09_physics_fbd",
+      "image_file": "pages/synth_09_physics_fbd.jpg",
+      "label_file": "labels/synth_09_physics_fbd.json",
+      "category": "diagram_physics",
+      "source_origin": "synthetic"
+    },
+    {
+      "page_id": "synth_10_bigo_slide",
+      "image_file": "pages/synth_10_bigo_slide.png",
+      "label_file": "labels/synth_10_bigo_slide.json",
+      "category": "crowded_slide",
+      "source_origin": "synthetic"
+    },
+    {
+      "page_id": "synth_11_logic_slide",
+      "image_file": "pages/synth_11_logic_slide.png",
+      "label_file": "labels/synth_11_logic_slide.json",
+      "category": "crowded_slide",
+      "source_origin": "synthetic"
+    },
+    {
+      "page_id": "synth_12_stats_cheatsheet",
+      "image_file": "pages/synth_12_stats_cheatsheet.png",
+      "label_file": "labels/synth_12_stats_cheatsheet.json",
+      "category": "dense_pdf",
+      "source_origin": "synthetic"
+    }
+  ]
+}

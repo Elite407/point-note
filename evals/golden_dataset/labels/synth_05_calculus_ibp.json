@@ -1,0 +1,90 @@
+{
+  "page_id": "synth_05_calculus_ibp",
+  "image_file": "pages/synth_05_calculus_ibp.jpg",
+  "category": "handwritten_style_math",
+  "source_origin": "synthetic",
+  "modality": "photo",
+  "group_id": null,
+  "page_number": 1,
+  "width": 1000,
+  "height": 1300,
+  "blocks": [
+    {
+      "block_id": "P1_B1",
+      "type": "title",
+      "box": [
+        33,
+        53,
+        85,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Title",
+      "exact_text": "Calculus: Integration by Parts",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B2",
+      "type": "problem_statement",
+      "box": [
+        110,
+        53,
+        186,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Integral problem",
+      "exact_text": "Evaluate:  int( x * e^(-2x) dx )",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B3",
+      "type": "table",
+      "box": [
+        224,
+        53,
+        372,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "u-dv substitution table",
+      "exact_text": "Choice | Expression | Derivative / Integral\nu | x | du = dx\ndv | e^(-2x) dx | v = -(1/2) e^(-2x)",
+      "reference_symbols": [
+        "u",
+        "x",
+        "du = dx",
+        "e^(-2x)",
+        "-(1/2)"
+      ],
+      "depends_on": [
+        "P1_B2"
+      ]
+    },
+    {
+      "block_id": "P1_B4",
+      "type": "derivation_step",
+      "box": [
+        417,
+        53,
+        583,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Step-by-step evaluation",
+      "exact_text": "int(u dv) = u*v - int(v du)\n= -(1/2) x e^(-2x) + (1/2) int(e^(-2x) dx)\n= -(1/2) x e^(-2x) - (1/4) e^(-2x) + C",
+      "reference_symbols": [
+        "-(1/2)",
+        "-(1/4)",
+        "e^(-2x)",
+        "+ C"
+      ],
+      "depends_on": [
+        "P1_B3"
+      ]
+    }
+  ],
+  "ask_queries": [],
+  "notes": ""
+}

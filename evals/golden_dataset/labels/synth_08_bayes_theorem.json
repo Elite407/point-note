@@ -1,0 +1,75 @@
+{
+  "page_id": "synth_08_bayes_theorem",
+  "image_file": "pages/synth_08_bayes_theorem.png",
+  "category": "dense_pdf",
+  "source_origin": "synthetic",
+  "modality": "pdf",
+  "group_id": null,
+  "page_number": 1,
+  "width": 1000,
+  "height": 1300,
+  "blocks": [
+    {
+      "block_id": "P1_B1",
+      "type": "title",
+      "box": [
+        31,
+        53,
+        82,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Title",
+      "exact_text": "Probability: Bayes' Theorem Diagnostic Example",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B2",
+      "type": "table",
+      "box": [
+        109,
+        53,
+        301,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Diagnostic test parameters",
+      "exact_text": "Parameter | Symbol | Value\nPrevalence | P(D) | 0.01\nSensitivity | P(+ | D) | 0.95\nFalse Positive | P(+ | ~D) | 0.08",
+      "reference_symbols": [
+        "P(D)",
+        "0.01",
+        "P(+ | D)",
+        "0.95",
+        "P(+ | ~D)",
+        "0.08"
+      ],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B3",
+      "type": "derivation_step",
+      "box": [
+        346,
+        53,
+        551,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Posterior probability calculation",
+      "exact_text": "P(+) = P(+|D)P(D) + P(+|~D)P(~D)\n     = (0.95)(0.01) + (0.08)(0.99) = 0.0095 + 0.0792 = 0.0887\nP(D | +) = 0.0095 / 0.0887 = 0.1071  (~10.7%)",
+      "reference_symbols": [
+        "0.0095",
+        "0.0792",
+        "0.0887",
+        "0.1071",
+        "10.7%"
+      ],
+      "depends_on": [
+        "P1_B2"
+      ]
+    }
+  ],
+  "ask_queries": [],
+  "notes": ""
+}

@@ -1,0 +1,82 @@
+{
+  "page_id": "synth_09_physics_fbd",
+  "image_file": "pages/synth_09_physics_fbd.jpg",
+  "category": "diagram_physics",
+  "source_origin": "synthetic",
+  "modality": "photo",
+  "group_id": null,
+  "page_number": 1,
+  "width": 1000,
+  "height": 1300,
+  "blocks": [
+    {
+      "block_id": "P1_B1",
+      "type": "title",
+      "box": [
+        31,
+        53,
+        82,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Title",
+      "exact_text": "Mechanics: Block on a Rough Inclined Plane",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B2",
+      "type": "diagram",
+      "box": [
+        109,
+        53,
+        410,
+        600
+      ],
+      "needs_hires_read": false,
+      "label": "Inclined plane free-body diagram",
+      "exact_text": "Block m on 30 deg incline with forces mg, N, f_k",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B3",
+      "type": "equation_block",
+      "box": [
+        455,
+        53,
+        603,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Newton's 2nd law force balance",
+      "exact_text": "Perpendicular:  N = mg * cos(30)\nParallel:       m*a = mg * sin(30) - mu_k * N\nResult:         a = g * (sin(30) - mu_k * cos(30))",
+      "reference_symbols": [
+        "N = mg * cos(30)",
+        "sin(30)",
+        "mu_k",
+        "g"
+      ],
+      "depends_on": [
+        "P1_B2"
+      ]
+    },
+    {
+      "block_id": "P1_B4",
+      "type": "margin_note",
+      "box": [
+        154,
+        642,
+        321,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Friction direction note",
+      "exact_text": "Friction f_k acts\nUP the plane,\nopposing motion.",
+      "reference_symbols": [],
+      "depends_on": []
+    }
+  ],
+  "ask_queries": [],
+  "notes": ""
+}

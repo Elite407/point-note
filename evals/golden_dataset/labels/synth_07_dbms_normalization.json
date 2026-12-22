@@ -1,0 +1,87 @@
+{
+  "page_id": "synth_07_dbms_normalization",
+  "image_file": "pages/synth_07_dbms_normalization.png",
+  "category": "dense_pdf",
+  "source_origin": "synthetic",
+  "modality": "pdf",
+  "group_id": null,
+  "page_number": 1,
+  "width": 1000,
+  "height": 1300,
+  "blocks": [
+    {
+      "block_id": "P1_B1",
+      "type": "title",
+      "box": [
+        31,
+        53,
+        82,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Title",
+      "exact_text": "Database Normalization: 1NF through BCNF",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B2",
+      "type": "table",
+      "box": [
+        109,
+        53,
+        385,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Normalization comparison table",
+      "exact_text": "Form | Eliminates | Requirement\n1NF | Repeating groups | Atomic cell values\n2NF | Partial dependency | Full key dependency\n3NF | Transitive dep. | RHS prime or LHS superkey\nBCNF | Any non-key det. | Every determinant superkey",
+      "reference_symbols": [
+        "1NF",
+        "2NF",
+        "3NF",
+        "BCNF",
+        "superkey"
+      ],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B3",
+      "type": "equation_block",
+      "box": [
+        429,
+        53,
+        545,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "FD and lossless join rules",
+      "exact_text": "Functional Dependencies:  A -> B,  B -> C  =>  A -> C\nLossless join test:  (R1 n R2) -> R1  or  (R1 n R2) -> R2",
+      "reference_symbols": [
+        "A -> B",
+        "B -> C",
+        "R1 n R2"
+      ],
+      "depends_on": [
+        "P1_B2"
+      ]
+    },
+    {
+      "block_id": "P1_B4",
+      "type": "margin_note",
+      "box": [
+        590,
+        53,
+        673,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "BCNF tradeoff note",
+      "exact_text": "Tip: BCNF guarantees zero redundancy from FDs, but may lose dependency preservation.",
+      "reference_symbols": [],
+      "depends_on": []
+    }
+  ],
+  "ask_queries": [],
+  "notes": ""
+}

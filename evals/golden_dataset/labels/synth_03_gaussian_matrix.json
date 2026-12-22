@@ -1,0 +1,130 @@
+{
+  "page_id": "synth_03_gaussian_matrix",
+  "image_file": "pages/synth_03_gaussian_matrix.jpg",
+  "category": "handwritten_style_math",
+  "source_origin": "synthetic",
+  "modality": "photo",
+  "group_id": null,
+  "page_number": 1,
+  "width": 1000,
+  "height": 1300,
+  "blocks": [
+    {
+      "block_id": "P1_B1",
+      "type": "title",
+      "box": [
+        33,
+        53,
+        85,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Title",
+      "exact_text": "Linear Algebra: Gaussian Elimination",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B2",
+      "type": "matrix",
+      "box": [
+        115,
+        53,
+        288,
+        483
+      ],
+      "needs_hires_read": true,
+      "label": "Initial augmented matrix",
+      "exact_text": "[  1   2  -1 |  3 ]\n[  2   1   1 |  4 ]\n[ -1   3   2 |  5 ]",
+      "reference_symbols": [
+        "-1",
+        "2",
+        "3",
+        "4",
+        "5"
+      ],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B3",
+      "type": "derivation_step",
+      "box": [
+        115,
+        525,
+        288,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Elimination steps",
+      "exact_text": "Row operations:\nR2 <- R2 - 2*R1\nR3 <- R3 + R1",
+      "reference_symbols": [
+        "R2 - 2*R1",
+        "R3 + R1"
+      ],
+      "depends_on": [
+        "P1_B2"
+      ]
+    },
+    {
+      "block_id": "P1_B4",
+      "type": "matrix",
+      "box": [
+        353,
+        53,
+        532,
+        600
+      ],
+      "needs_hires_read": true,
+      "label": "Matrix after column-1 elimination",
+      "exact_text": "[  1   2  -1 |  3 ]\n[  0  -3   3 | -2 ]\n[  0   5   1 |  8 ]",
+      "reference_symbols": [
+        "-3",
+        "-2",
+        "5",
+        "8",
+        "-1"
+      ],
+      "depends_on": [
+        "P1_B3"
+      ]
+    },
+    {
+      "block_id": "P1_B5",
+      "type": "margin_note",
+      "box": [
+        372,
+        642,
+        519,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Sign warning note",
+      "exact_text": "Watch the sign!\n4 - 2(3) = -2",
+      "reference_symbols": [],
+      "depends_on": []
+    }
+  ],
+  "ask_queries": [
+    {
+      "query_id": "q_gauss_sign",
+      "selected_box": [
+        115,
+        53,
+        288,
+        483
+      ],
+      "question": "How did RHS of R2 become -2?",
+      "relevant_block_ids": [
+        "P1_B2",
+        "P1_B3",
+        "P1_B4",
+        "P1_B5"
+      ],
+      "expected_terms": [
+        "-2",
+        "R2"
+      ]
+    }
+  ],
+  "notes": "Augmented matrix with negative signs."
+}

@@ -1,0 +1,86 @@
+{
+  "page_id": "synth_11_logic_slide",
+  "image_file": "pages/synth_11_logic_slide.png",
+  "category": "crowded_slide",
+  "source_origin": "synthetic",
+  "modality": "slides",
+  "group_id": null,
+  "page_number": 1,
+  "width": 1278,
+  "height": 719,
+  "blocks": [
+    {
+      "block_id": "P1_B1",
+      "type": "title",
+      "box": [
+        40,
+        35,
+        124,
+        965
+      ],
+      "needs_hires_read": false,
+      "label": "Slide title",
+      "exact_text": "Digital Logic: Truth Table & De Morgan's Law",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B2",
+      "type": "table",
+      "box": [
+        169,
+        35,
+        878,
+        481
+      ],
+      "needs_hires_read": true,
+      "label": "NAND truth table",
+      "exact_text": "A | B | A AND B | NOT(A AND B)\n0 | 0 | 0 | 1\n0 | 1 | 0 | 1\n1 | 0 | 0 | 1\n1 | 1 | 1 | 0",
+      "reference_symbols": [
+        "A AND B",
+        "NOT(A AND B)",
+        "0",
+        "1"
+      ],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B3",
+      "type": "derivation_step",
+      "box": [
+        169,
+        525,
+        489,
+        965
+      ],
+      "needs_hires_read": true,
+      "label": "De Morgan identities",
+      "exact_text": "De Morgan's Law:\nNOT(A AND B) = (NOT A) OR (NOT B)\nNOT(A OR B)  = (NOT A) AND (NOT B)",
+      "reference_symbols": [
+        "NOT(A AND B)",
+        "(NOT A) OR (NOT B)",
+        "(NOT A) AND (NOT B)"
+      ],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B4",
+      "type": "diagram",
+      "box": [
+        556,
+        525,
+        878,
+        965
+      ],
+      "needs_hires_read": false,
+      "label": "NAND gate schematic",
+      "exact_text": "Inputs A, B -> AND gate -> invert bubble -> output Y",
+      "reference_symbols": [],
+      "depends_on": [
+        "P1_B2"
+      ]
+    }
+  ],
+  "ask_queries": [],
+  "notes": ""
+}
