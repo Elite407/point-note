@@ -2,9 +2,10 @@ Analyze this note page image and divide it into semantic regions ("blocks").
 
 Rules:
 1. DO NOT explain, teach, or solve anything. Only detect regions and briefly describe what is inside each box.
-2. Output normalized bounding boxes [ymin, xmin, ymax, xmax] on an integer 0..1000 scale.
-3. Keep regions non-overlapping wherever possible. Do NOT merge margin notes or margin arrows into main paragraphs—give them their own block.
-4. Allowed block types ONLY:
+2. Output normalized bounding boxes [ymin, xmin, ymax, xmax] on an integer 0..1000 scale, adding slight visual clearance so leading minus signs, exponents, subscripts, and table borders stay strictly inside the box.
+3. Keep regions non-overlapping wherever possible. NEVER merge margin notes, circled side reminders, or hand-drawn arrows into adjacent paragraphs or equations—always emit them as separate `margin_note` or `arrow_annotation` blocks.
+4. Keep distinct tables, matrices, and standalone equations separate from surrounding prose so Stage 2.5 crops only dense math/structured content.
+5. Allowed block types ONLY:
    - "title"
    - "problem_statement"
    - "derivation_step"
@@ -14,5 +15,5 @@ Rules:
    - "diagram"
    - "margin_note"
    - "arrow_annotation"
-5. Set needs_hires_read=true for any table, matrix, dense equations, fractions/subscripts, or tiny/messy handwriting.
-6. Cover every written line, formula, table, diagram, and margin annotation on the page.
+6. Set needs_hires_read=true for any table, matrix, dense equations, fractions/subscripts, leading negative signs, or tiny/messy handwriting.
+7. Cover every written line, formula, table, diagram, and margin annotation on the page.

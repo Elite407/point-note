@@ -362,6 +362,8 @@ class LLMGateway:
         response_schema: type[BaseModel] | None = None,
         model: str | None = None,
         temperature: float = 0.2,
+        media_resolution: str | None = None,
+        thinking_budget: int | None = None,
         request_id: str | None = None,
         forced_key_mode: KeyMode | None = None,
         forced_api_key: str | None = None,
@@ -401,6 +403,18 @@ class LLMGateway:
         if response_schema is not None:
             config_kwargs["response_mime_type"] = "application/json"
             config_kwargs["response_schema"] = response_schema
+        if media_resolution and hasattr(types, "MediaResolution"):
+            resolved_res = (
+                getattr(types.MediaResolution, media_resolution, None)
+                if isinstance(media_resolution, str)
+                else media_resolution
+            )
+            if resolved_res is not None:
+                config_kwargs["media_resolution"] = resolved_res
+        if thinking_budget is not None and thinking_budget > 0 and hasattr(types, "ThinkingConfig"):
+            config_kwargs["thinking_config"] = types.ThinkingConfig(
+                thinking_budget=thinking_budget
+            )
 
         max_retries = max(0, self.settings.llm_max_retries)
         response: Any = None

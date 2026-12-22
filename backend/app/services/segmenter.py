@@ -102,6 +102,7 @@ def segment_page(
             header_byok_key=header_byok_key,
             response_schema=PageLayoutDraft,
             temperature=0.1,
+            media_resolution="MEDIA_RESOLUTION_HIGH",
             request_id=request_id,
         )
         usages.append(usage)
@@ -139,6 +140,7 @@ def segment_page(
                     header_byok_key=header_byok_key,
                     response_schema=PageLayoutDraft,
                     temperature=0.1,
+                    media_resolution="MEDIA_RESOLUTION_HIGH",
                     request_id=request_id,
                 )
                 usages.append(rescan_usage)

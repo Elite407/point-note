@@ -83,6 +83,7 @@ def _transcribe_cropped(
             header_byok_key=header_byok_key,
             response_schema=TranscriptionDraft,
             temperature=0.0,
+            media_resolution="MEDIA_RESOLUTION_HIGH",
             request_id=request_id,
         )
     finally:
