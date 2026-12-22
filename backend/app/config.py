@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     ask_rate_limit_per_min: int = 20
     validate_rate_limit_per_min: int = 10
     max_soffice_concurrent: int = 2
+    soffice_timeout_seconds: int = 60
+    soffice_queue_timeout_seconds: float = 30.0
     max_llm_concurrent: int = 4
     llm_max_retries: int = 2
     circuit_breaker_failures: int = 5

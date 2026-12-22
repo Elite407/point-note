@@ -33,6 +33,17 @@ DISPLAY_MAX_EDGE_TYPED = 1200
 HIRES_MAX_EDGE = 2400
 PDF_RENDER_DPI = 200
 DEFAULT_MAX_IMAGE_PIXELS = 40_000_000
+DEFAULT_SOFFICE_TIMEOUT_SECONDS = 60
+
+SlideConversionFailureReason = Literal["unavailable", "timeout", "failed"]
+
+
+class SlideConversionError(RuntimeError):
+    """Raised when LibreOffice slide conversion is unavailable, times out, or fails."""
+
+    def __init__(self, message: str, *, reason: SlideConversionFailureReason = "failed") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -161,13 +172,19 @@ def _render_pdf_bytes(
         doc.close()
 
 
-def _convert_slides_to_pdf_bytes(filename: str, content: bytes) -> bytes:
+def _convert_slides_to_pdf_bytes(
+    filename: str,
+    content: bytes,
+    *,
+    timeout_seconds: int = DEFAULT_SOFFICE_TIMEOUT_SECONDS,
+) -> bytes:
     """Convert .ppt/.pptx bytes to PDF bytes via isolated LibreOffice headless."""
     soffice = find_soffice_executable()
     if not soffice:
-        raise RuntimeError(
-            "LibreOffice (soffice) is required for .ppt/.pptx conversion. "
-            "Install LibreOffice and ensure 'soffice' is available on PATH."
+        raise SlideConversionError(
+            "Slide conversion (LibreOffice) is unavailable on this server. "
+            "Export your deck as PDF and upload the PDF instead.",
+            reason="unavailable",
         )
 
     with tempfile.TemporaryDirectory() as tmp_dir_str:
@@ -194,23 +211,35 @@ def _convert_slides_to_pdf_bytes(filename: str, content: bytes) -> bytes:
                     str(tmp_dir),
                 ],
                 check=True,
-                timeout=60,
+                timeout=max(1, timeout_seconds),
                 capture_output=True,
                 text=True,
             )
         except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(f"Slide conversion timed out for {filename!r}.") from exc
+            raise SlideConversionError(
+                f"Slide conversion timed out for {filename!r} after {max(1, timeout_seconds)}s. "
+                "Export your deck as PDF and upload the PDF instead.",
+                reason="timeout",
+            ) from exc
         except subprocess.CalledProcessError as exc:
             logger.warning(
                 "LibreOffice conversion failed for %s: %s",
                 filename,
                 exc.stderr or exc.stdout,
             )
-            raise RuntimeError(f"LibreOffice failed to convert {filename!r}.") from exc
+            raise SlideConversionError(
+                f"Failed to convert slide deck {filename!r}. "
+                "Export it as PDF and upload the PDF instead.",
+                reason="failed",
+            ) from exc
 
         pdf_candidates = list(tmp_dir.glob("*.pdf"))
         if not pdf_candidates:
-            raise RuntimeError(f"LibreOffice produced no PDF output for {filename!r}.")
+            raise SlideConversionError(
+                f"Slide converter produced no PDF output for {filename!r}. "
+                "Export it as PDF and upload the PDF instead.",
+                reason="failed",
+            )
         return pdf_candidates[0].read_bytes()
 
 
@@ -279,7 +308,14 @@ def normalize_uploads(
                 remaining = page_limit - len(extracted)
                 if remaining <= 0:
                     raise ValueError(f"Upload exceeds session limit of {page_limit} pages.")
-                pdf_bytes = _convert_slides_to_pdf_bytes(upload.filename, upload.content)
+                soffice_timeout = int(
+                    getattr(settings, "soffice_timeout_seconds", DEFAULT_SOFFICE_TIMEOUT_SECONDS)
+                )
+                pdf_bytes = _convert_slides_to_pdf_bytes(
+                    upload.filename,
+                    upload.content,
+                    timeout_seconds=soffice_timeout,
+                )
                 for page_img in _render_pdf_bytes(
                     pdf_bytes,
                     max_pages=remaining,
