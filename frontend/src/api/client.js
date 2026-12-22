@@ -226,11 +226,12 @@ export function generateWalkthrough(
   });
 }
 
-export function askCircleQuestion(sessionId, payload) {
+export function askCircleQuestion(sessionId, payload, { signal } = {}) {
   return requestJson(`/api/sessions/${encodeURIComponent(sessionId)}/ask`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
     includeByokHeader: true,
+    signal,
   });
 }

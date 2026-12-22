@@ -219,6 +219,7 @@ def ask_cache_key(
     question: str,
     tone: ToneType,
     language: LanguageType,
+    conversation_history: list[tuple[str, str]] | None = None,
 ) -> str:
     """Build user- and session-scoped L2 cache key for Circle & Ask."""
     qbox = quantize_box(selected_box)
@@ -226,6 +227,12 @@ def ask_cache_key(
     payload = (
         f"{user_id}|{session_id}|{layout_hash}|{page_number}|{qbox}|{norm_q}|{tone}|{language}"
     )
+    if conversation_history:
+        norm_hist = [
+            f"{role}:{' '.join(content.lower().split())}"
+            for role, content in conversation_history[-12:]
+        ]
+        payload = f"{payload}|{norm_hist}"
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
     return f"ask:{digest}"
 

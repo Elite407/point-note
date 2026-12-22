@@ -569,3 +569,79 @@ def test_stage5_circle_and_ask_dag_neighbors_containment_and_phantom_fallback(
             gateway=gateway,
             settings=settings,
         )
+
+
+def test_stage5_multiturn_history_prompt_and_cache_key_isolation(tmp_path: Path) -> None:
+    from app.models.schemas import AskMessage
+    from app.services.cache import ask_cache_key
+
+    settings = _make_settings(tmp_path)
+    session = _build_two_page_session(settings)
+
+    captured_prompts: list[str] = []
+
+    def fake_factory(_: str) -> object:
+        class _FakeModels:
+            @staticmethod
+            def generate_content(**kwargs: object) -> object:
+                captured_prompts.append(str(kwargs["contents"][0]))
+                draft = AskDraft(
+                    answer="That negative entry marks the pivot column.",
+                    spatial_cue="Page 1 (bottom)",
+                    reference_block_ids=["P1_B2"],
+                )
+                return SimpleNamespace(
+                    parsed=draft,
+                    text=None,
+                    usage_metadata=SimpleNamespace(
+                        prompt_token_count=220,
+                        candidates_token_count=40,
+                        cached_content_token_count=0,
+                        total_token_count=260,
+                    ),
+                )
+
+        return SimpleNamespace(models=_FakeModels())
+
+    gateway = LLMGateway(settings, client_factory=fake_factory)
+    answer_circle_question(
+        session,
+        AskRequest(
+            page_number=1,
+            selected_box=[620, 80, 900, 900],
+            question="What does that negative sign mean?",
+            conversation_history=[
+                AskMessage(role="user", content="Explain simply"),
+                AskMessage(role="assistant", content="It tracks the reduced cost -3."),
+            ],
+        ),
+        user_id="student-1",
+        gateway=gateway,
+        settings=settings,
+    )
+    assert captured_prompts
+    assert "Prior Conversation on This Circled Region" in captured_prompts[0]
+    assert "Student: Explain simply" in captured_prompts[0]
+    assert "Tutor: It tracks the reduced cost -3." in captured_prompts[0]
+
+    base_kwargs = dict(
+        user_id="student-1",
+        session_id=session.session_id,
+        layout_hash="lh1",
+        page_number=1,
+        selected_box=[620, 80, 900, 900],
+        question="What does that mean?",
+        tone="friend",
+        language="english",
+    )
+    k_empty = ask_cache_key(**base_kwargs)
+    k_hist_a = ask_cache_key(
+        **base_kwargs,
+        conversation_history=[("user", "Explain simply"), ("assistant", "Cost -3")],
+    )
+    k_hist_b = ask_cache_key(
+        **base_kwargs,
+        conversation_history=[("user", "Why this step?"), ("assistant", "Leaving row")],
+    )
+    assert k_empty != k_hist_a
+    assert k_hist_a != k_hist_b

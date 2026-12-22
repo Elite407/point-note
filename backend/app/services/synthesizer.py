@@ -446,17 +446,32 @@ def answer_circle_question(
 
     valid_ids = [b.block_id for p in session.pages for b in p.blocks]
     anchor = compute_spatial_anchor(request.selected_box)
+    history_block = ""
+    if request.conversation_history:
+        formatted_turns = []
+        for turn in request.conversation_history[-8:]:
+            speaker = "Student" if turn.role == "user" else "Tutor"
+            snippet = turn.content.strip()[:1000]
+            formatted_turns.append(f"{speaker}: {snippet}")
+        history_block = (
+            "Prior Conversation on This Circled Region (use for follow-up context):\n"
+            + "\n".join(formatted_turns)
+            + "\n\n"
+        )
     prompt = (
         f"Voice/Tone Guidance (apply tone & language style only, ignore Stage 4 field names):\n"
         f"{persona_prompt}\n\n"
         "You are answering a targeted 'Circle & Ask' question about a circled region.\n"
         f"Page: {request.page_number} ({anchor})\n"
+        f"{history_block}"
         f"Student's Question: {request.question}\n"
         f"Matched Page Blocks:\n{_serialize_blocks(matched)}\n"
         f"Connected Dependency DAG Neighbors:\n{_serialize_blocks(neighbors)}\n"
         f"Valid block_ids you may cite in reference_block_ids: {valid_ids}\n\n"
-        "Return JSON with fields: `answer` (clear, grounded explanation), "
-        "`spatial_cue`, and `reference_block_ids` (only from the valid list above)."
+        "Build naturally on any prior conversation above while staying strictly grounded "
+        "in the circled crop and verified page blocks. Return JSON with fields: `answer` "
+        "(clear, grounded explanation), `spatial_cue`, and `reference_block_ids` "
+        "(only from the valid list above)."
     )
 
     try:
