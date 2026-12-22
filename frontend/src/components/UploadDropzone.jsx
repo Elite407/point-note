@@ -45,6 +45,7 @@ function FileTypeIcon({ filename }) {
 
 export default function UploadDropzone({
   maxPagesPerSession = 5,
+  asyncJobsSupported = true,
   onSessionReady,
   onOpenSettings,
 }) {
@@ -145,6 +146,31 @@ export default function UploadDropzone({
     setStatusMessage('Uploading notes and running Stage 1 normalization…');
 
     try {
+      const finalizeSession = (fullSession) => {
+        setUploading(false);
+        const blurryPages = (fullSession.pages || []).filter((p) => p.is_blurry);
+        if (blurryPages.length > 0) {
+          setBlurWarningSession(fullSession);
+          return;
+        }
+        onSessionReady?.(fullSession);
+      };
+
+      if (!asyncJobsSupported) {
+        setStageState({ stage1: 'active', stage2: 'active', stage2_5: 'pending' });
+        setStatusMessage(
+          'Uploading & running Stages 1–2.5 (normalization, block segmentation, hi-res reads)…',
+        );
+        const fullSession = await uploadSession(files, title, {
+          asyncMode: false,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setStageState({ stage1: 'done', stage2: 'done', stage2_5: 'done' });
+        finalizeSession(fullSession);
+        return;
+      }
+
       const accepted = await uploadSession(files, title, {
         asyncMode: true,
         signal: controller.signal,
@@ -156,13 +182,7 @@ export default function UploadDropzone({
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
-        setUploading(false);
-        const blurryPages = (fullSession.pages || []).filter((p) => p.is_blurry);
-        if (blurryPages.length > 0) {
-          setBlurWarningSession(fullSession);
-          return;
-        }
-        onSessionReady?.(fullSession);
+        finalizeSession(fullSession);
       };
 
       unsubscribeRef.current = subscribeToJobEvents(accepted.job_id, {
@@ -422,16 +442,19 @@ export default function UploadDropzone({
             {errorInfo.message}
             {errorInfo.retryAfter != null && ` (Retry in ${errorInfo.retryAfter}s)`}
           </p>
-          {errorInfo.status === 402 && onOpenSettings && (
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 cursor-pointer"
-            >
-              <KeyRound className="h-3 w-3" />
-              <span>Switch to BYOK</span>
-            </button>
-          )}
+          {(errorInfo.status === 401 || errorInfo.status === 402 || errorInfo.status === 503) &&
+            onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 cursor-pointer"
+              >
+                <KeyRound className="h-3 w-3" />
+                <span>
+                  {errorInfo.status === 402 ? 'Switch to BYOK' : 'Open Settings / BYOK'}
+                </span>
+              </button>
+            )}
         </div>
       )}
 
