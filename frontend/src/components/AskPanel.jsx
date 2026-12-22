@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  AlertCircle,
   Crosshair,
   Focus,
-  KeyRound,
   Loader2,
   MapPin,
-  RefreshCw,
   RotateCcw,
   Send,
   Sparkles,
   X,
 } from 'lucide-react';
+import ActionErrorBanner from './ActionErrorBanner.jsx';
 import MathText from './MathText.jsx';
 
 const QUICK_CHIPS = [
@@ -286,46 +284,12 @@ export default function AskPanel({
           </div>
         )}
 
-        {errorInfo && (
-          <div
-            role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 space-y-2"
-          >
-            <div className="flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
-              <p className="leading-relaxed">
-                {errorInfo.message}
-                {errorInfo.retryAfter != null && ` (Retry in ${errorInfo.retryAfter}s)`}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 pl-6">
-              {onRetryLast && (
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={onRetryLast}
-                  className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>Retry</span>
-                </button>
-              )}
-              {(errorInfo.status === 401 || errorInfo.status === 402 || errorInfo.status === 503) &&
-                onOpenSettings && (
-                  <button
-                    type="button"
-                    onClick={onOpenSettings}
-                    className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 cursor-pointer"
-                  >
-                    <KeyRound className="h-3 w-3" />
-                    <span>
-                      {errorInfo.status === 402 ? 'Switch to BYOK' : 'Open Settings / BYOK'}
-                    </span>
-                  </button>
-                )}
-            </div>
-          </div>
-        )}
+        <ActionErrorBanner
+          errorInfo={errorInfo}
+          loading={loading}
+          onRetry={onRetryLast}
+          onOpenSettings={onOpenSettings}
+        />
 
         {messages.length === 0 && !loading && !errorInfo && (
           <p className="text-[11px] text-slate-400 px-1 leading-relaxed">

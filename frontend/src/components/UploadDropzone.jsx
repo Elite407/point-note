@@ -5,11 +5,11 @@ import {
   FileImage,
   FileSpreadsheet,
   FileText,
-  KeyRound,
   Loader2,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
+import ActionErrorBanner from './ActionErrorBanner.jsx';
 import { getSession, subscribeToJobEvents, uploadSession } from '../api/client.js';
 
 const ACCEPTED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.ppt', '.pptx'];
@@ -433,30 +433,11 @@ export default function UploadDropzone({
         </div>
       )}
 
-      {errorInfo && (
-        <div
-          role="alert"
-          className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 space-y-1.5"
-        >
-          <p>
-            {errorInfo.message}
-            {errorInfo.retryAfter != null && ` (Retry in ${errorInfo.retryAfter}s)`}
-          </p>
-          {(errorInfo.status === 401 || errorInfo.status === 402 || errorInfo.status === 503) &&
-            onOpenSettings && (
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 cursor-pointer"
-              >
-                <KeyRound className="h-3 w-3" />
-                <span>
-                  {errorInfo.status === 402 ? 'Switch to BYOK' : 'Open Settings / BYOK'}
-                </span>
-              </button>
-            )}
-        </div>
-      )}
+      <ActionErrorBanner
+        errorInfo={errorInfo}
+        loading={uploading}
+        onOpenSettings={onOpenSettings}
+      />
 
       <div className="flex items-center justify-end gap-2 pt-1">
         <button
