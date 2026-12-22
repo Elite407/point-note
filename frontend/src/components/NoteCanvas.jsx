@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { AlertTriangle, Crosshair, Move, RotateCcw } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Crosshair, Move, RotateCcw } from 'lucide-react';
 import CircleSelector from './CircleSelector.jsx';
 import { SpotlightAnnotations, SpotlightMaskSvg } from './SpotlightOverlay.jsx';
 import {
@@ -83,6 +83,7 @@ const NoteCanvas = forwardRef(function NoteCanvas(
     showDebugBlocks = false,
     onSelectRegion,
     onCancelCircleMode,
+    onReturnToStep,
     onZoomChange,
     onResetNeededChange,
     children,
@@ -506,6 +507,10 @@ const NoteCanvas = forwardRef(function NoteCanvas(
         ? 'cursor-pointer'
         : 'cursor-grab';
 
+  const viewingStepElsewhere = Boolean(
+    activeStep && activeStep.page_number && activeStep.page_number !== page.page_number,
+  );
+
   return (
     <div
       ref={viewportRef}
@@ -531,8 +536,22 @@ const NoteCanvas = forwardRef(function NoteCanvas(
         }}
       />
 
-      {(page.is_blurry || circleMode) && (
+      {(page.is_blurry || circleMode || (viewingStepElsewhere && onReturnToStep)) && (
         <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[92%]">
+          {viewingStepElsewhere && onReturnToStep && (
+            <button
+              type="button"
+              data-testid="canvas-back-to-step"
+              onClick={onReturnToStep}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-auto max-w-full inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-600 px-3.5 py-1 text-xs font-semibold text-white shadow-md hover:bg-indigo-700 cursor-pointer transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                Back to Step {activeStep.step_number} (Page {activeStep.page_number})
+              </span>
+            </button>
+          )}
           {page.is_blurry && (
             <div className="max-w-full rounded-full border border-amber-300 bg-amber-50/95 px-3.5 py-1 text-xs text-amber-900 shadow-xs flex items-center gap-2">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />

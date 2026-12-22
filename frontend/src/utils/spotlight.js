@@ -296,3 +296,92 @@ export function buildConnectorPath(depBox, primaryBoxes) {
   const cy = clamp(my + (dx / edgeDist) * bend, 10, 990);
   return `M ${start.x.toFixed(1)} ${start.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${end.x.toFixed(1)} ${end.y.toFixed(1)}`;
 }
+
+const BLOCK_TYPE_LABELS = {
+  title: 'Title',
+  problem_statement: 'Problem',
+  derivation_step: 'Derivation',
+  equation_block: 'Equation',
+  matrix: 'Matrix',
+  table: 'Table',
+  diagram: 'Diagram',
+  margin_note: 'Margin Note',
+  arrow_annotation: 'Arrow Note',
+};
+
+function titleCaseAnchor(rawAnchor) {
+  return String(rawAnchor || '')
+    .trim()
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+}
+
+function findBlockById(pages, blockId) {
+  if (!blockId || !Array.isArray(pages)) return null;
+  for (const page of pages) {
+    const found = (page?.blocks || []).find((blk) => blk?.block_id === blockId);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Format a cross-page HighlightRef into a clear student-facing badge,
+ * e.g. "Came from Page 1 (Bottom Center Table)".
+ */
+export function formatCrossPageLabel(ref, pages = []) {
+  const pageNum = ref?.page_number;
+  if (!pageNum) return 'Earlier context';
+
+  const block = findBlockById(pages, ref.block_id);
+  const anchorMatch = /\(([^)]+)\)/.exec(ref.label || '');
+  const anchorText = titleCaseAnchor(anchorMatch ? anchorMatch[1] : block?.spatial_anchor || '');
+  const typeText = block?.type ? BLOCK_TYPE_LABELS[block.type] || '' : '';
+
+  const parts = [anchorText, typeText].filter(Boolean);
+  if (parts.length > 0) {
+    return `Came from Page ${pageNum} (${parts.join(' ')})`;
+  }
+  return `Came from Page ${pageNum}`;
+}
+
+/**
+ * Return deduplicated cross-page dependency HighlightRef entries for a step,
+ * enriched with displayLabel for clickable jump/pulse badges.
+ */
+export function getCrossPageDependencyRefs(step, pages = []) {
+  if (!step) return [];
+  const seen = new Set();
+  const out = [];
+
+  for (const ref of step.dependency_refs || []) {
+    if (!ref?.page_number || ref.page_number === step.page_number) continue;
+    const key = ref.block_id
+      ? `${ref.page_number}:${ref.block_id}`
+      : `${ref.page_number}:${(ref.box || []).join(',')}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      ...ref,
+      displayLabel: formatCrossPageLabel(ref, pages),
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Return the set of page numbers hosting cross-page dependencies for the active step.
+ */
+export function getDependencyPageNumbers(step) {
+  const pages = new Set();
+  if (!step) return pages;
+  for (const ref of step.dependency_refs || []) {
+    if (ref?.page_number && ref.page_number !== step.page_number) {
+      pages.add(ref.page_number);
+    }
+  }
+  return pages;
+}

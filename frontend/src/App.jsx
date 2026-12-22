@@ -34,6 +34,7 @@ import QuotaAndKeyModal from './components/QuotaAndKeyModal.jsx';
 import TopBar from './components/TopBar.jsx';
 import UploadDropzone from './components/UploadDropzone.jsx';
 import WalkthroughPanel from './components/WalkthroughPanel.jsx';
+import { formatCrossPageLabel, getDependencyPageNumbers } from './utils/spotlight.js';
 
 const SIDEBAR_TABS = [
   { id: 'walkthrough', label: 'Walkthrough', icon: Footprints },
@@ -419,6 +420,28 @@ export default function App() {
     activeSession?.pages?.[0] ||
     null;
 
+  const dependencyPageNumbers = useMemo(
+    () => getDependencyPageNumbers(activeStep),
+    [activeStep],
+  );
+
+  const handleInspectDependencyRef = useCallback(
+    (ref) => {
+      if (!ref?.box || !ref?.page_number) return;
+      const label = ref.displayLabel || formatCrossPageLabel(ref, activeSession?.pages || []);
+      setHighlightedRefs([{ ...ref, label }]);
+      setActivePageNumber(ref.page_number);
+    },
+    [activeSession],
+  );
+
+  const handleReturnToStep = useCallback(() => {
+    setHighlightedRefs([]);
+    if (activeStep?.page_number) {
+      setActivePageNumber(activeStep.page_number);
+    }
+  }, [activeStep]);
+
   const displayedAskMessages = pendingAskQuestion
     ? [...askMessages, { role: 'user', content: pendingAskQuestion }]
     : askMessages;
@@ -580,6 +603,7 @@ export default function App() {
                 showDebugBlocks={inspectorOverlay || sidebarTab === 'debug'}
                 onSelectRegion={handleSelectRegion}
                 onCancelCircleMode={() => setCircleMode(false)}
+                onReturnToStep={handleReturnToStep}
                 onZoomChange={setZoomPct}
                 onResetNeededChange={setCanResetView}
               />
@@ -598,6 +622,8 @@ export default function App() {
           <PageStrip
             pages={activeSession?.pages || []}
             activePageNumber={activePage?.page_number || 1}
+            activeStepPageNumber={activeStep?.page_number ?? null}
+            dependencyPageNumbers={dependencyPageNumbers}
             onSelectPage={setActivePageNumber}
           />
         </main>
@@ -643,6 +669,7 @@ export default function App() {
             {sidebarTab === 'walkthrough' && (
               <WalkthroughPanel
                 steps={activeSteps}
+                pages={activeSession?.pages || []}
                 activeStepIndex={safeStepIndex}
                 activePage={activePage}
                 activePageNumber={activePage?.page_number || 1}
@@ -657,15 +684,19 @@ export default function App() {
                 onSelectTone={(tone) => {
                   setSelectedTone(tone);
                   setActiveStepIndex(0);
+                  setHighlightedRefs([]);
                   setWalkthroughError(null);
                 }}
                 onSelectLanguage={(lang) => {
                   setSelectedLanguage(lang);
                   setActiveStepIndex(0);
+                  setHighlightedRefs([]);
                   setWalkthroughError(null);
                 }}
                 onGoToStep={goToStep}
                 onJumpToPage={setActivePageNumber}
+                onInspectDependencyRef={handleInspectDependencyRef}
+                onReturnToStep={handleReturnToStep}
                 onGenerateWalkthrough={handleGenerateWalkthrough}
                 onOpenSettings={() => setIsSettingsOpen(true)}
                 onOpenInspector={() => setSidebarTab('debug')}
