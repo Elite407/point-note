@@ -111,6 +111,7 @@ def plan_session(
     thumbnails = _collect_visual_thumbnails(session, settings)
 
     try:
+        reasoning_model = settings.gemini_reasoning_model.strip() or settings.gemini_model
         usages: list[TokenUsage] = []
         draft, usage, _ = gateway.generate(
             user_id=user_id,
@@ -119,7 +120,9 @@ def plan_session(
             contents=_build_contents(prompt, thumbnails),
             header_byok_key=header_byok_key,
             response_schema=PlanDraft,
+            model=reasoning_model,
             temperature=0.1,
+            thinking_budget=settings.stage3_thinking_budget,
             request_id=request_id,
         )
         usages.append(usage)
@@ -143,7 +146,9 @@ def plan_session(
                 contents=_build_contents(repair_prompt, thumbnails),
                 header_byok_key=header_byok_key,
                 response_schema=PlanDraft,
+                model=reasoning_model,
                 temperature=0.0,
+                thinking_budget=settings.stage3_thinking_budget,
                 request_id=request_id,
             )
             usages.append(repair_usage)

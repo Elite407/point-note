@@ -185,10 +185,26 @@ def _synthesize_single_beat(
         for _, _, blk in [*primary_entries, *dep_entries]
     ]
 
+    prior_beats = sorted(
+        (b for b in session.beats if b.beat_number < beat.beat_number),
+        key=lambda b: b.beat_number,
+    )
+    if prior_beats:
+        previous_beats_summary = "\n".join(
+            f"- Step {b.beat_number}: {b.title} — {b.relation_to_next or b.pedagogical_goal}"
+            for b in prior_beats[-5:]
+        )
+    else:
+        previous_beats_summary = "(First step — introduce the setup cleanly.)"
+
+    reasoning_model = settings.gemini_reasoning_model.strip() or settings.gemini_model
+
     prompt = (
         f"{persona_prompt}\n\n"
         f"Beat {beat.beat_number}: {beat.title}\n"
         f"Topic Summary: {session.topic_summary}\n"
+        f"Previous Steps Covered (for smooth narrative flow; do not repeat earlier setup):\n"
+        f"{previous_beats_summary}\n"
         f"Pedagogical Goal: {beat.pedagogical_goal}\n"
         f"Relation to Next Beat: {beat.relation_to_next}\n"
         f"Spatial Cue: {spatial_cue}\n"
@@ -207,7 +223,10 @@ def _synthesize_single_beat(
             contents=[prompt, *crops],
             header_byok_key=header_byok_key,
             response_schema=StepDraft,
-            temperature=0.25,
+            model=reasoning_model,
+            temperature=settings.synthesis_temperature,
+            media_resolution="MEDIA_RESOLUTION_HIGH",
+            thinking_budget=settings.stage4_thinking_budget,
             request_id=request_id,
         )
         usages.append(usage)
@@ -244,7 +263,10 @@ def _synthesize_single_beat(
                 contents=[repair_prompt, *crops],
                 header_byok_key=header_byok_key,
                 response_schema=StepDraft,
+                model=reasoning_model,
                 temperature=0.1,
+                media_resolution="MEDIA_RESOLUTION_HIGH",
+                thinking_budget=settings.stage4_thinking_budget,
                 request_id=request_id,
             )
             usages.append(repair_usage)
@@ -474,6 +496,7 @@ def answer_circle_question(
         "(only from the valid list above)."
     )
 
+    reasoning_model = settings.gemini_reasoning_model.strip() or settings.gemini_model
     try:
         draft, usage, _ = gateway.generate(
             user_id=user_id,
@@ -482,7 +505,10 @@ def answer_circle_question(
             contents=[prompt, *images],
             header_byok_key=header_byok_key,
             response_schema=AskDraft,
-            temperature=0.2,
+            model=reasoning_model,
+            temperature=settings.synthesis_temperature,
+            media_resolution="MEDIA_RESOLUTION_HIGH",
+            thinking_budget=settings.stage5_thinking_budget,
             request_id=request_id,
         )
     finally:

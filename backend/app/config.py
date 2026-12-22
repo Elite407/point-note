@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     # Gemini API & BYOK encryption
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    gemini_reasoning_model: str = ""
+    stage3_thinking_budget: int = 1024
+    stage4_thinking_budget: int = 512
+    stage5_thinking_budget: int = 1024
+    synthesis_temperature: float = 0.45
     byok_encryption_key: str = ""
 
     # Storage paths
