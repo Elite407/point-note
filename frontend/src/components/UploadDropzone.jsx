@@ -235,6 +235,7 @@ export default function UploadDropzone({
         setErrorInfo({
           message: err?.message || 'Upload failed.',
           status: err?.status ?? 500,
+          detail: err?.detail ?? null,
           retryAfter: err?.retryAfter ?? null,
         });
       }
@@ -395,6 +396,30 @@ export default function UploadDropzone({
           ))}
         </ul>
       )}
+
+      {files.length > maxPagesPerSession && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+        >
+          <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+          <span>
+            You selected <strong>{files.length} files</strong>, exceeding your current limit of{' '}
+            <strong>{maxPagesPerSession} pages</strong> per session. Remove extra files
+            {maxPagesPerSession < 20 ? ' or switch to BYOK (up to 20 pages).' : '.'}
+          </span>
+        </div>
+      )}
+
+      {files.length <= maxPagesPerSession &&
+        files.some(
+          (f) => ['.pdf', '.ppt', '.pptx'].includes(getExt(f.name)) && f.size > 2 * 1024 * 1024,
+        ) && (
+          <p className="text-[11px] text-amber-800 bg-amber-50/70 border border-amber-200 rounded-lg px-2.5 py-1.5">
+            Large PDF/slide deck detected — sessions are capped at{' '}
+            <strong>{maxPagesPerSession} pages</strong> and validated before indexing begins.
+          </p>
+        )}
 
       {uploading && (
         <div

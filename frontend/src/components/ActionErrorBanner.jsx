@@ -42,8 +42,10 @@ export default function ActionErrorBanner({
 
   const isRateLimited = errorInfo.status === 429;
   const isQuotaExceeded = errorInfo.status === 402;
+  const isSlideUnavailable = errorInfo.detail?.error === 'slide_conversion_unavailable';
   const showByokButton =
     Boolean(onOpenSettings) &&
+    !isSlideUnavailable &&
     (errorInfo.status === 401 || isQuotaExceeded || errorInfo.status === 503);
   const retryDisabled = loading || (isRateLimited && secondsLeft > 0);
 

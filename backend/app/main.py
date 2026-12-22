@@ -74,6 +74,7 @@ from app.services.normalizer import (
     SLIDE_EXTENSIONS,
     SUPPORTED_EXTENSIONS,
     RawUpload,
+    SlideConversionError,
     normalize_uploads,
 )
 from app.services.planner import plan_session
@@ -401,7 +402,18 @@ def create_app(
         t1 = time.perf_counter()
         try:
             if has_slides:
-                async with soffice_semaphore:
+                try:
+                    await asyncio.wait_for(
+                        soffice_semaphore.acquire(),
+                        timeout=max(0.01, cfg.soffice_queue_timeout_seconds),
+                    )
+                except TimeoutError as exc:
+                    raise SlideConversionError(
+                        "Slide converter is busy handling other decks right now. "
+                        "Retry shortly or export your deck as PDF and upload it instead.",
+                        reason="timeout",
+                    ) from exc
+                try:
                     pages = await asyncio.to_thread(
                         normalize_uploads,
                         uploads,
@@ -409,6 +421,8 @@ def create_app(
                         settings=cfg,
                         max_pages=max_pages,
                     )
+                finally:
+                    soffice_semaphore.release()
             else:
                 pages = await asyncio.to_thread(
                     normalize_uploads,
@@ -795,6 +809,7 @@ def create_app(
                                 QuotaExceededError,
                                 PlanEntitlementError,
                                 InvalidByokKeyError,
+                                SlideConversionError,
                                 UpstreamUnavailableError,
                             ),
                         )
@@ -841,6 +856,17 @@ def create_app(
             ) from exc
         except PlanEntitlementError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except SlideConversionError as exc:
+            status_map = {
+                "unavailable": 503,
+                "timeout": 504,
+                "failed": 422,
+            }
+            error_code = f"slide_conversion_{exc.reason}"
+            raise HTTPException(
+                status_code=status_map.get(exc.reason, 422),
+                detail={"error": error_code, "message": str(exc)},
+            ) from exc
         except UpstreamUnavailableError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except SingleflightInProgressError as exc:
@@ -1259,6 +1285,17 @@ def create_app(
             ) from exc
         except PlanEntitlementError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except SlideConversionError as exc:
+            status_map = {
+                "unavailable": 503,
+                "timeout": 504,
+                "failed": 422,
+            }
+            error_code = f"slide_conversion_{exc.reason}"
+            raise HTTPException(
+                status_code=status_map.get(exc.reason, 422),
+                detail={"error": error_code, "message": str(exc)},
+            ) from exc
         except UpstreamUnavailableError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except ValueError as exc:
