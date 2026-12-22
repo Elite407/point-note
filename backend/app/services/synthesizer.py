@@ -247,14 +247,21 @@ def _synthesize_single_beat(
             why_this_matters=(draft.why_this_matters or beat.relation_to_next).strip(),
         )
 
-        gate_report = validate_walkthrough_step(step, tone=tone, grounded_texts=grounded_texts)
+        valid_block_ids = set(registry.keys())
+        gate_report = validate_walkthrough_step(
+            step,
+            tone=tone,
+            grounded_texts=grounded_texts,
+            valid_block_ids=valid_block_ids,
+        )
         if not gate_report.passed:
             repair_prompt = (
                 f"{prompt}\n\n"
                 f"Previous draft:\n{draft.model_dump_json(indent=2)}\n\n"
                 f"Gate 4 feedback: {gate_report.summary()}\n"
-                f"Rewrite to be <= {TONE_MAX_WORDS[tone]} words and ensure every number/sign "
-                "matches exact_content (express counts like 'two' in words if not in math)."
+                f"Rewrite to be <= {TONE_MAX_WORDS[tone]} words, ensure every number/sign "
+                "matches exact_content (express counts like 'two' in words if not in math), "
+                "and never cite any unverified block_id."
             )
             repaired_draft, repair_usage, _ = gateway.generate(
                 user_id=user_id,
@@ -279,12 +286,22 @@ def _synthesize_single_beat(
                     ).strip(),
                 }
             )
-            gate_report = validate_walkthrough_step(step, tone=tone, grounded_texts=grounded_texts)
+            gate_report = validate_walkthrough_step(
+                step,
+                tone=tone,
+                grounded_texts=grounded_texts,
+                valid_block_ids=valid_block_ids,
+            )
 
         if not gate_report.brevity_ok:
             trimmed = _truncate_to_words(step.explanation, TONE_MAX_WORDS[tone])
             step = step.model_copy(update={"explanation": trimmed})
-            gate_report = validate_walkthrough_step(step, tone=tone, grounded_texts=grounded_texts)
+            gate_report = validate_walkthrough_step(
+                step,
+                tone=tone,
+                grounded_texts=grounded_texts,
+                valid_block_ids=valid_block_ids,
+            )
 
         return step, usages, gate_report
     finally:

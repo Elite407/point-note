@@ -1,4 +1,4 @@
-export const DEFAULT_SPOTLIGHT_PADDING = 8;
+export const DEFAULT_SPOTLIGHT_PADDING = 15;
 export const AUTO_ZOOM_PADDING_RATIO = 0.2;
 export const AUTO_ZOOM_MIN_SCALE = 1.0;
 export const AUTO_ZOOM_MAX_SCALE = 2.5;
