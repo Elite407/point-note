@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Link2, Sparkles } from 'lucide-react';
+import { Eye, Link2, Sparkles } from 'lucide-react';
 import {
   buildConnectorPath,
   computeSvgRadii,
@@ -145,6 +145,10 @@ export function SpotlightAnnotations({
   dependencyItems = [],
   highlightedRefs = [],
   zoomScale = 1,
+  quickRecallEnabled = false,
+  revealedSpotIndices = [],
+  disableRevealInteraction = false,
+  onRevealSpot,
 }) {
   const normPrimary = primaryBoxes
     .map((box, idx) => ({ box: normalizeDisplayBox(box), idx }))
@@ -172,11 +176,16 @@ export function SpotlightAnnotations({
 
   // Gently counter-scale pills when zoomed deep in so labels stay proportional.
   const pillScale = Math.min(1.15, Math.max(0.45, 1 / Math.max(0.5, zoomScale)));
+  const revealedSet = new Set(revealedSpotIndices);
+  const hasInteractiveMask =
+    quickRecallEnabled &&
+    !disableRevealInteraction &&
+    normPrimary.some((entry) => !revealedSet.has(entry.idx));
 
   return (
     <div
       data-testid="spotlight-annotations-layer"
-      aria-hidden="true"
+      aria-hidden={hasInteractiveMask ? undefined : 'true'}
       className="pointer-events-none absolute inset-0"
     >
       {/* Dependency dashed amber/cyan reference boxes (rendered beneath primary glow) */}
@@ -245,11 +254,13 @@ export function SpotlightAnnotations({
       {normPrimary.map((entry, listIdx) => {
         const [ymin, xmin, ymax, xmax] = entry.box;
         const showStepPill = listIdx === 0 && stepNumber != null;
+        const isConcealed = quickRecallEnabled && !revealedSet.has(entry.idx);
         const pill = getPillPlacement(ymin, xmin, 'top-1.5', 'bottom-full mb-1.5');
         return (
           <div
             key={`pri-${entry.idx}`}
             data-testid="spotlight-primary-box"
+            data-concealed={isConcealed ? 'true' : 'false'}
             style={{
               top: `${ymin / 10}%`,
               left: `${xmin / 10}%`,
@@ -258,6 +269,40 @@ export function SpotlightAnnotations({
             }}
             className="spotlight-primary-glow absolute z-30 rounded-lg border-2 border-indigo-400"
           >
+            {isConcealed && (
+              <button
+                type="button"
+                data-testid="spotlight-recall-mask"
+                disabled={disableRevealInteraction}
+                aria-label={
+                  stepNumber != null
+                    ? `Reveal highlighted spot ${listIdx + 1} for Step ${stepNumber}`
+                    : `Reveal highlighted spot ${listIdx + 1}`
+                }
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRevealSpot?.(entry.idx);
+                }}
+                className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-[6px] bg-slate-100/85 backdrop-blur-md transition-colors ${
+                  disableRevealInteraction
+                    ? 'pointer-events-none'
+                    : 'pointer-events-auto cursor-pointer hover:bg-indigo-50/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500'
+                }`}
+              >
+                <span
+                  style={{
+                    transform: `scale(${pillScale})`,
+                    transformOrigin: 'center',
+                  }}
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-indigo-200 bg-white/95 px-2.5 py-1 text-[10px] font-semibold tracking-tight text-indigo-700 shadow-sm"
+                >
+                  <Eye className="h-3 w-3 shrink-0" />
+                  <span>Click to reveal</span>
+                </span>
+              </button>
+            )}
             {showStepPill && (
               <span
                 data-testid="spotlight-step-pill"
@@ -265,7 +310,7 @@ export function SpotlightAnnotations({
                   transform: `scale(${pillScale})`,
                   transformOrigin: pill.origin,
                 }}
-                className={`absolute inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-md ring-1 ring-white/40 ${pill.className}`}
+                className={`pointer-events-none absolute inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-md ring-1 ring-white/40 ${pill.className}`}
               >
                 <Sparkles className="h-3 w-3 shrink-0" />
                 <span>Step {stepNumber}</span>

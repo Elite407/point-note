@@ -77,10 +77,13 @@ const NoteCanvas = forwardRef(function NoteCanvas(
     activeStep = null,
     highlightedRefs = [],
     spotlightEnabled = true,
+    quickRecallEnabled = false,
+    revealedSpotIndices = [],
     autoZoom = true,
     circleMode = false,
     selectedRegion = null,
     showDebugBlocks = false,
+    onRevealSpot,
     onSelectRegion,
     onCancelCircleMode,
     onReturnToStep,
@@ -644,6 +647,10 @@ const NoteCanvas = forwardRef(function NoteCanvas(
             dependencyItems={pageDependencyItems}
             highlightedRefs={pageHighlightedRefs}
             zoomScale={view.scale}
+            quickRecallEnabled={quickRecallEnabled}
+            revealedSpotIndices={revealedSpotIndices}
+            disableRevealInteraction={circleMode}
+            onRevealSpot={onRevealSpot}
           />
 
           {/* Non-distorted HTML block ID labels when Pipeline Inspector overlay is active */}

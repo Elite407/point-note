@@ -10,6 +10,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from app.config import Settings
 from app.services.normalizer import (
+    DISPLAY_MAX_EDGE_PHOTO,
+    DISPLAY_MAX_EDGE_TYPED,
+    HIRES_MAX_EDGE,
     RawUpload,
     compute_sharpness_score,
     create_normalized_session,
@@ -72,12 +75,12 @@ def test_exif_transpose_and_dual_resolution_photo(tmp_path: Path) -> None:
     )
     assert len(pages) == 1
     page = pages[0]
-    # Portrait orientation restored and resized to 1500px max edge for display
+    # Portrait orientation restored and resized to 1600px max edge for display
     assert page.height > page.width
-    assert page.height == 1500
+    assert page.height == DISPLAY_MAX_EDGE_PHOTO == 1600
     assert Path(page.hires_path).exists()
     with Image.open(page.hires_path) as hires:
-        assert max(hires.size) == 2400
+        assert max(hires.size) == HIRES_MAX_EDGE == 2400
     mask_path = settings.sessions_dir / "sess-photo" / "page_001_ink_mask.png"
     assert mask_path.exists()
 
@@ -124,6 +127,9 @@ def test_pdf_conversion_and_page_limit(tmp_path: Path) -> None:
     assert len(session.pages) == 3
     assert session.pages[0].display_url == "/static/sessions/sess-pdf/page_001_display.png"
     assert session.pages[0].is_blurry is False
+    assert max(session.pages[0].width, session.pages[0].height) == DISPLAY_MAX_EDGE_TYPED == 1200
+    with Image.open(session.pages[0].hires_path) as hires:
+        assert max(hires.size) <= HIRES_MAX_EDGE == 2400
 
     loaded = load_session(settings.sessions_dir, "sess-pdf")
     assert loaded.title == "Optimization Lecture"
@@ -169,6 +175,13 @@ def test_unsupported_extension_raises_value_error(tmp_path: Path) -> None:
             session_id="sess-bad",
             settings=settings,
         )
+
+
+def test_resolution_constants_and_caps() -> None:
+    assert DISPLAY_MAX_EDGE_TYPED == 1200
+    assert DISPLAY_MAX_EDGE_PHOTO == 1600
+    assert HIRES_MAX_EDGE == 2400
+    assert DISPLAY_MAX_EDGE_TYPED <= DISPLAY_MAX_EDGE_PHOTO <= HIRES_MAX_EDGE
 
 
 def test_corrupt_files_and_pixel_bombs_raise_value_error(tmp_path: Path) -> None:

@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   Globe,
   Layers,
   Link2,
@@ -53,9 +55,13 @@ export default function WalkthroughPanel({
   selectedLanguage = 'english',
   allowedTones = ['friend'],
   allowedLanguages = ['english'],
+  spotlightEnabled = true,
+  quickRecallEnabled = false,
+  revealedSpotIndices = [],
   shortcutsDisabled = false,
   onSelectTone,
   onSelectLanguage,
+  onToggleQuickRecall,
   onGoToStep,
   onJumpToPage,
   onInspectDependencyRef,
@@ -96,6 +102,8 @@ export default function WalkthroughPanel({
   const activeToneLabel = TONE_OPTIONS.find((t) => t.id === selectedTone)?.label || selectedTone;
   const activeLangLabel =
     LANGUAGE_OPTIONS.find((l) => l.id === selectedLanguage)?.label || selectedLanguage;
+  const primarySpotCount = activeStep?.primary_boxes?.length || 0;
+  const revealedCount = revealedSpotIndices.filter((idx) => idx >= 0 && idx < primarySpotCount).length;
 
   return (
     <div className="space-y-3">
@@ -212,6 +220,48 @@ export default function WalkthroughPanel({
         }
         onOpenSettings={onOpenSettings}
       />
+
+      {steps.length > 0 && (
+        <div className="space-y-1">
+          <button
+            type="button"
+            data-testid="quick-recall-toggle"
+            aria-pressed={quickRecallEnabled}
+            onClick={() => onToggleQuickRecall?.()}
+            title="Blur the active step's highlighted spots so you can recall them before revealing"
+            className={`w-full inline-flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] font-semibold transition-colors cursor-pointer ${
+              quickRecallEnabled
+                ? 'border-indigo-300 bg-indigo-50 text-indigo-800 shadow-xs hover:bg-indigo-100/80'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-200 hover:bg-slate-50'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              {quickRecallEnabled ? (
+                <EyeOff className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+              ) : (
+                <Eye className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+              )}
+              <span className="truncate">Hide Highlighted Spots</span>
+            </span>
+            <span
+              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                quickRecallEnabled ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {quickRecallEnabled ? 'Recall On' : 'Off'}
+            </span>
+          </button>
+          {quickRecallEnabled && (
+            <p className="px-1 text-[10px] text-indigo-700/90">
+              {spotlightEnabled
+                ? primarySpotCount > 0 && revealedCount > 0
+                  ? `${revealedCount}/${primarySpotCount} revealed · changing steps re-hides spots`
+                  : 'Quick Recall active · click any blurred spot to reveal it.'
+                : 'Spotlight is off — turn Spotlight on above the canvas to mask spots.'}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Loading / Step Card / Empty State */}
       {loading ? (
