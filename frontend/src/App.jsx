@@ -65,6 +65,8 @@ export default function App() {
   const [zoomPct, setZoomPct] = useState(100);
   const [canResetView, setCanResetView] = useState(false);
   const [spotlightEnabled, setSpotlightEnabled] = useState(true);
+  const [quickRecallEnabled, setQuickRecallEnabled] = useState(false);
+  const [revealedSpotsState, setRevealedSpotsState] = useState({ stepKey: '', indices: [] });
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [selectedTone, setSelectedTone] = useState('friend');
   const [selectedLanguage, setSelectedLanguage] = useState('english');
@@ -193,6 +195,7 @@ export default function App() {
           };
         });
         setActiveStepIndex(0);
+        setRevealedSpotsState({ stepKey: '', indices: [] });
         const firstPage = variant?.steps?.[0]?.page_number;
         if (firstPage) {
           setActivePageNumber(firstPage);
@@ -232,6 +235,7 @@ export default function App() {
       setActiveSession(loaded);
       setActivePageNumber(loaded.pages?.[0]?.page_number || 1);
       setActiveStepIndex(0);
+      setRevealedSpotsState({ stepKey: '', indices: [] });
       setSelectedTone('friend');
       setSelectedLanguage('english');
       setSelectedRegion(null);
@@ -253,6 +257,7 @@ export default function App() {
     setPipelineTrace(null);
     setActivePageNumber(1);
     setActiveStepIndex(0);
+    setRevealedSpotsState({ stepKey: '', indices: [] });
     setSelectedTone('friend');
     setSelectedLanguage('english');
     setWalkthroughLoading(false);
@@ -272,6 +277,7 @@ export default function App() {
     setActiveSession(createdSession);
     setActivePageNumber(createdSession.pages?.[0]?.page_number || 1);
     setActiveStepIndex(0);
+    setRevealedSpotsState({ stepKey: '', indices: [] });
     setSelectedTone('friend');
     setSelectedLanguage('english');
     setWalkthroughError(null);
@@ -401,11 +407,36 @@ export default function App() {
 
   const safeStepIndex = Math.min(activeStepIndex, Math.max(0, activeSteps.length - 1));
   const activeStep = activeSteps[safeStepIndex] || null;
+  const activeStepKey = activeStep
+    ? `${activeSession?.session_id || ''}::${selectedTone}::${selectedLanguage}::${activeStep.step_number}::${activeStep.page_number}`
+    : '';
+  const revealedSpotIndices = useMemo(
+    () => (revealedSpotsState.stepKey === activeStepKey ? revealedSpotsState.indices : []),
+    [revealedSpotsState, activeStepKey],
+  );
+
+  const handleToggleQuickRecall = useCallback(() => {
+    setQuickRecallEnabled((prev) => !prev);
+    setRevealedSpotsState({ stepKey: '', indices: [] });
+  }, []);
+
+  const handleRevealSpot = useCallback(
+    (spotIndex) => {
+      if (!activeStepKey || typeof spotIndex !== 'number') return;
+      setRevealedSpotsState((curr) => {
+        const base = curr.stepKey === activeStepKey ? curr.indices : [];
+        if (base.includes(spotIndex)) return curr;
+        return { stepKey: activeStepKey, indices: [...base, spotIndex] };
+      });
+    },
+    [activeStepKey],
+  );
 
   const goToStep = useCallback(
     (nextIndex) => {
       const clamped = Math.max(0, Math.min(activeSteps.length - 1, nextIndex));
       setActiveStepIndex(clamped);
+      setRevealedSpotsState({ stepKey: '', indices: [] });
       setHighlightedRefs([]);
       const target = activeSteps[clamped];
       if (target?.page_number) {
@@ -597,10 +628,13 @@ export default function App() {
                 activeStep={activeStep}
                 highlightedRefs={highlightedRefs}
                 spotlightEnabled={spotlightEnabled}
+                quickRecallEnabled={quickRecallEnabled}
+                revealedSpotIndices={revealedSpotIndices}
                 autoZoom={autoZoom}
                 circleMode={circleMode}
                 selectedRegion={selectedRegion}
                 showDebugBlocks={inspectorOverlay || sidebarTab === 'debug'}
+                onRevealSpot={handleRevealSpot}
                 onSelectRegion={handleSelectRegion}
                 onCancelCircleMode={() => setCircleMode(false)}
                 onReturnToStep={handleReturnToStep}
@@ -680,19 +714,25 @@ export default function App() {
                 selectedLanguage={selectedLanguage}
                 allowedTones={quota?.allowed_tones || ['friend']}
                 allowedLanguages={quota?.allowed_languages || ['english']}
+                spotlightEnabled={spotlightEnabled}
+                quickRecallEnabled={quickRecallEnabled}
+                revealedSpotIndices={revealedSpotIndices}
                 shortcutsDisabled={isSettingsOpen}
                 onSelectTone={(tone) => {
                   setSelectedTone(tone);
                   setActiveStepIndex(0);
+                  setRevealedSpotsState({ stepKey: '', indices: [] });
                   setHighlightedRefs([]);
                   setWalkthroughError(null);
                 }}
                 onSelectLanguage={(lang) => {
                   setSelectedLanguage(lang);
                   setActiveStepIndex(0);
+                  setRevealedSpotsState({ stepKey: '', indices: [] });
                   setHighlightedRefs([]);
                   setWalkthroughError(null);
                 }}
+                onToggleQuickRecall={handleToggleQuickRecall}
                 onGoToStep={goToStep}
                 onJumpToPage={setActivePageNumber}
                 onInspectDependencyRef={handleInspectDependencyRef}
