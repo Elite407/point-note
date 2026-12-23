@@ -279,11 +279,14 @@ Test 3 fresh unseen files end-to-end; document in `README.md` how `MySlate` (`El
 ---
 
 ## Summary Checklist (Definition of Done)
-- [ ] Stage 1–5 pipeline implemented cleanly in separate modules (`normalizer`, `segmenter`, `transcriber`, `planner`, `synthesizer`, `gates`)
-- [ ] All 4 deterministic verification gates enforced (Blur, Ink Coverage `>= 85%`, Zero Phantom IDs + Core Coverage, Symbol/Brevity Guard)
-- [ ] **Tone × Language** decoupled at Stage 4 (`Friend` in Sprint 1, `Prof` / `Exam Cram` / `Hinglish` in Sprint 2) with 0-credit caching
-- [ ] **BYOK + Managed Credits (`QuotaGuard`)** enforcing `per-session`, `daily`, and `weekly` caps + Free / Pro / BYOK plans
-- [ ] Works uniformly across **Handwritten photos**, **Lecture PDFs**, and **PPT/PPTX**
-- [ ] Frontend supports Dual-Layer Spotlight (primary + dashed dependency), auto page-flip, **Circle & Ask**, **Pipeline Inspector**, and **BYOK/Quota Modal**
-- [ ] **Redis + Systems Design Layer** active: multi-tier caching (`L1` HTTP immutable, `L2` Redis + SHA-256 dedup), sliding-window rate limiting (`429` + `Retry-After`), Singleflight lock, Bulkhead semaphores, and SSE async ingestion
-- [ ] `evals/run_eval.py` produces measurable **1-Shot vs. 5-Stage** benchmark numbers (spatial grounding, p95 latency, cost, hallucination/guardrail rate, retrieval Recall@K, faithfulness, task completion & recovery) + `pytest` passing + Docker Compose (with Redis) working
+- [x] Stage 1–5 pipeline implemented cleanly in separate modules (`normalizer`, `segmenter`, `transcriber`, `planner`, `synthesizer`, `gates`)
+- [x] All 4 deterministic verification gates enforced (Blur, Ink Coverage `>= 85%`, Zero Phantom IDs + Core Coverage, Symbol/Brevity Guard)
+- [x] **Tone × Language** decoupled at Stage 4 (`Friend`, `Prof`, `Exam Cram` × `English`, `Hinglish` — 6 persona prompt files) with 0-credit caching
+- [x] **BYOK + Managed Credits (`QuotaGuard`)** enforcing `per-session`, `daily`, and `weekly` caps + Free / Pro / BYOK plans
+- [x] Works uniformly across **Handwritten photos**, **Lecture PDFs**, and **PPT/PPTX** *(headless LibreOffice required for `.ppt`/`.pptx`; serverless Vercel deployments return `503` prompting PDF export)*
+- [x] Frontend supports Dual-Layer Spotlight (primary + dashed dependency), auto page-flip, **Circle & Ask**, **Pipeline Inspector**, and **BYOK/Quota Modal**
+- [x] **Redis + Systems Design Layer** implemented: multi-tier caching (`L1` HTTP immutable + `ETag`, `L2` Redis with in-memory fallback + SHA-256 dedup, `L3` SQLite `usage_ledger`), sliding-window rate limiting (`429` + `Retry-After`), Singleflight lock, Bulkhead semaphores, and SSE async ingestion
+- [x] Automated test suite (`pytest` incl. unseen 3-file E2E QA in `backend/tests/test_day28_e2e_qa.py`) + 12-page golden eval dataset (`evals/golden_dataset/`) + `evals/run_eval.py` harness verified in `--mode dry-run`
+- [x] Flagship `README.md` with spatial-memory insight, Mermaid pipeline/gate/cache diagram, honest eval status, Vercel limits, and `MySlate` integration note
+- [ ] **Live Gemini benchmark run (`evals/run_eval.py --mode live`):** *not yet executed — requires `GEMINI_API_KEY` before real 1-Shot vs. 5-Stage numbers can be recorded*
+- [ ] **Docker Compose runtime startup (`docker compose up --build` with Redis 7 Alpine):** *Dockerfile/compose packaging authored in Day 26; verify live build & container healthchecks once run against a Docker daemon*
