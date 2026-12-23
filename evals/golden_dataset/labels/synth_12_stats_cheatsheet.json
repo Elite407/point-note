@@ -1,0 +1,85 @@
+{
+  "page_id": "synth_12_stats_cheatsheet",
+  "image_file": "pages/synth_12_stats_cheatsheet.png",
+  "category": "dense_pdf",
+  "source_origin": "synthetic",
+  "modality": "pdf",
+  "group_id": null,
+  "page_number": 1,
+  "width": 1000,
+  "height": 1300,
+  "blocks": [
+    {
+      "block_id": "P1_B1",
+      "type": "title",
+      "box": [
+        31,
+        53,
+        82,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Title",
+      "exact_text": "Statistics Quick-Recall Sheet",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B2",
+      "type": "equation_block",
+      "box": [
+        109,
+        53,
+        269,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Summary statistics formulas",
+      "exact_text": "Mean:       mu = (1/n) * sum(x_i)\nVariance:   sigma^2 = (1/n) * sum((x_i - mu)^2)\nZ-Score:    z = (x - mu) / sigma",
+      "reference_symbols": [
+        "mu",
+        "sigma^2",
+        "z = (x - mu) / sigma",
+        "1/n"
+      ],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B3",
+      "type": "table",
+      "box": [
+        314,
+        53,
+        526,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Core distributions table",
+      "exact_text": "Distribution | Mean | Variance\nBinomial(n, p) | n*p | n*p*(1 - p)\nPoisson(lam) | lam | lam\nNormal(mu, s) | mu | s^2",
+      "reference_symbols": [
+        "n*p",
+        "n*p*(1 - p)",
+        "lam",
+        "s^2"
+      ],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B4",
+      "type": "margin_note",
+      "box": [
+        571,
+        53,
+        667,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "CLT threshold rule",
+      "exact_text": "Central Limit Theorem (CLT): for n >= 30, sample mean is approximately Normal.",
+      "reference_symbols": [],
+      "depends_on": []
+    }
+  ],
+  "ask_queries": [],
+  "notes": ""
+}

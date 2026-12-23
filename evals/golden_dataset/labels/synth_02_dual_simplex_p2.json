@@ -1,0 +1,121 @@
+{
+  "page_id": "synth_02_dual_simplex_p2",
+  "image_file": "pages/synth_02_dual_simplex_p2.jpg",
+  "category": "math_table",
+  "source_origin": "synthetic",
+  "modality": "photo",
+  "group_id": "dual_simplex_2p",
+  "page_number": 2,
+  "width": 1000,
+  "height": 1300,
+  "blocks": [
+    {
+      "block_id": "P2_B1",
+      "type": "title",
+      "box": [
+        31,
+        53,
+        85,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Page 2 title",
+      "exact_text": "Dual Simplex Method - Page 2: Ratio Test & Pivot",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P2_B2",
+      "type": "derivation_step",
+      "box": [
+        109,
+        53,
+        250,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Minimum ratio test",
+      "exact_text": "Ratio test on row s2 (from Page 1 tableau):\n  x1: |3 / (-1)| = 3\n  x2: |2 / (-3)| = 2/3   <-- minimum ratio (x2 enters!)\nPivot element = -3 at (s2, x2). Divide row s2 by -3.",
+      "reference_symbols": [
+        "|3 / (-1)| = 3",
+        "|2 / (-3)| = 2/3",
+        "-3",
+        "x2",
+        "s2"
+      ],
+      "depends_on": [
+        "synth_01_dual_simplex_p1:P1_B3"
+      ]
+    },
+    {
+      "block_id": "P2_B3",
+      "type": "table",
+      "box": [
+        288,
+        53,
+        494,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Updated tableau after pivoting x2 in for s2",
+      "exact_text": "Basis | x1 | x2 | s1 | s2 | RHS\ns1 | -5/3 | 0 | 1 | -1/3 | -2\nx2 | 1/3 | 1 | 0 | -1/3 | 2\nZ | 7/3 | 0 | 0 | 2/3 | -4",
+      "reference_symbols": [
+        "-5/3",
+        "1/3",
+        "-1/3",
+        "7/3",
+        "2/3",
+        "-2",
+        "2",
+        "-4"
+      ],
+      "depends_on": [
+        "P2_B2"
+      ]
+    },
+    {
+      "block_id": "P2_B4",
+      "type": "equation_block",
+      "box": [
+        538,
+        53,
+        641,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Optimality stopping criterion",
+      "exact_text": "Next iteration pivot: s1 leaves (RHS = -2), x1 enters (-5/3).\nOptimal check stops only once every RHS >= 0.",
+      "reference_symbols": [
+        "RHS = -2",
+        "-5/3",
+        "RHS >= 0",
+        "s1",
+        "x1"
+      ],
+      "depends_on": [
+        "P2_B3"
+      ]
+    }
+  ],
+  "ask_queries": [
+    {
+      "query_id": "q_ds2_ratio",
+      "selected_box": [
+        288,
+        53,
+        494,
+        947
+      ],
+      "question": "Why is s1 still infeasible after this pivot?",
+      "relevant_block_ids": [
+        "P2_B3",
+        "P2_B4"
+      ],
+      "expected_terms": [
+        "-2",
+        "RHS"
+      ]
+    }
+  ],
+  "notes": "Cross-page follow-up referencing synth_01_dual_simplex_p1:P1_B3."
+}

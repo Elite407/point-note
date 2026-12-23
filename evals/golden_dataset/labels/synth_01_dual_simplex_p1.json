@@ -1,0 +1,125 @@
+{
+  "page_id": "synth_01_dual_simplex_p1",
+  "image_file": "pages/synth_01_dual_simplex_p1.jpg",
+  "category": "math_table",
+  "source_origin": "synthetic",
+  "modality": "photo",
+  "group_id": "dual_simplex_2p",
+  "page_number": 1,
+  "width": 1000,
+  "height": 1300,
+  "blocks": [
+    {
+      "block_id": "P1_B1",
+      "type": "title",
+      "box": [
+        31,
+        53,
+        85,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "Page title",
+      "exact_text": "Dual Simplex Method - Page 1: Initial Tableau",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B2",
+      "type": "problem_statement",
+      "box": [
+        105,
+        53,
+        212,
+        947
+      ],
+      "needs_hires_read": false,
+      "label": "LP formulation",
+      "exact_text": "Minimize Z = 3x1 + 2x2\nSubject to: 2x1 + x2 >= 4   and   x1 + 3x2 >= 6\nMultiply both constraints by -1 to convert to <= slack form.",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B3",
+      "type": "table",
+      "box": [
+        250,
+        53,
+        455,
+        947
+      ],
+      "needs_hires_read": true,
+      "label": "Initial infeasible Dual Simplex tableau",
+      "exact_text": "Basis | x1 | x2 | s1 | s2 | RHS\ns1 | -2 | -1 | 1 | 0 | -4\ns2 | -1 | -3 | 0 | 1 | -6\nZ | 3 | 2 | 0 | 0 | 0",
+      "reference_symbols": [
+        "-2",
+        "-1",
+        "-3",
+        "-4",
+        "-6",
+        "3",
+        "2",
+        "s1",
+        "s2",
+        "RHS"
+      ],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B4",
+      "type": "margin_note",
+      "box": [
+        532,
+        53,
+        647,
+        550
+      ],
+      "needs_hires_read": false,
+      "label": "Leaving-row margin rule",
+      "exact_text": "Key rule: Most negative RHS leaves first!\nHere s2 has RHS = -6 < -4, so s2 leaves.",
+      "reference_symbols": [],
+      "depends_on": [
+        "P1_B3"
+      ]
+    },
+    {
+      "block_id": "P1_B5",
+      "type": "arrow_annotation",
+      "box": [
+        396,
+        573,
+        604,
+        888
+      ],
+      "needs_hires_read": false,
+      "label": "Arrow to leaving row s2",
+      "exact_text": "Pivot row (s2)",
+      "reference_symbols": [],
+      "depends_on": [
+        "P1_B3",
+        "P1_B4"
+      ]
+    }
+  ],
+  "ask_queries": [
+    {
+      "query_id": "q_ds1_leaving",
+      "selected_box": [
+        250,
+        53,
+        455,
+        947
+      ],
+      "question": "Which variable leaves the basis and why?",
+      "relevant_block_ids": [
+        "P1_B3",
+        "P1_B4"
+      ],
+      "expected_terms": [
+        "s2",
+        "-6"
+      ]
+    }
+  ],
+  "notes": "Synthetic Dual Simplex tableau page 1."
+}

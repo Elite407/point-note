@@ -1,0 +1,104 @@
+{
+  "page_id": "synth_10_bigo_slide",
+  "image_file": "pages/synth_10_bigo_slide.png",
+  "category": "crowded_slide",
+  "source_origin": "synthetic",
+  "modality": "slides",
+  "group_id": null,
+  "page_number": 1,
+  "width": 1278,
+  "height": 719,
+  "blocks": [
+    {
+      "block_id": "P1_B1",
+      "type": "title",
+      "box": [
+        44,
+        35,
+        133,
+        965
+      ],
+      "needs_hires_read": false,
+      "label": "Slide title",
+      "exact_text": "Algorithm Complexity & Master Theorem (Slide 4)",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B2",
+      "type": "table",
+      "box": [
+        178,
+        35,
+        689,
+        525
+      ],
+      "needs_hires_read": true,
+      "label": "Time complexity table",
+      "exact_text": "Algorithm | Best | Worst\nBinary Search | O(1) | O(log n)\nMerge Sort | O(n log n) | O(n log n)\nQuick Sort | O(n log n) | O(n^2)\nInsertion Sort | O(n) | O(n^2)",
+      "reference_symbols": [
+        "O(1)",
+        "O(log n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(n)"
+      ],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B3",
+      "type": "equation_block",
+      "box": [
+        178,
+        569,
+        511,
+        965
+      ],
+      "needs_hires_read": true,
+      "label": "Master Theorem application",
+      "exact_text": "T(n) = a * T(n / b) + f(n)\nMerge Sort: a=2, b=2, f(n)=n\nn^(log_b a) = n^1 == f(n)\n=> Case 2: T(n) = Theta(n log n)",
+      "reference_symbols": [
+        "a=2",
+        "b=2",
+        "n^(log_b a)",
+        "Theta(n log n)"
+      ],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B4",
+      "type": "margin_note",
+      "box": [
+        589,
+        569,
+        767,
+        965
+      ],
+      "needs_hires_read": false,
+      "label": "Quick Sort pivot note",
+      "exact_text": "Exam trap: Quick Sort worst case hits\nO(n^2) on sorted input with naive pivot.",
+      "reference_symbols": [],
+      "depends_on": []
+    },
+    {
+      "block_id": "P1_B5",
+      "type": "arrow_annotation",
+      "box": [
+        420,
+        492,
+        524,
+        629
+      ],
+      "needs_hires_read": false,
+      "label": "Arrow linking Master Theorem to Merge Sort",
+      "exact_text": "Matches",
+      "reference_symbols": [],
+      "depends_on": [
+        "P1_B2",
+        "P1_B3"
+      ]
+    }
+  ],
+  "ask_queries": [],
+  "notes": ""
+}
