@@ -196,6 +196,72 @@ class AuthSessionResponse(BaseModel):
     token: str = Field(min_length=1)
 
 
+class SignupRequest(BaseModel):
+    """Create an email + password account."""
+
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8, max_length=128)
+    display_name: str = Field(default="", max_length=80)
+
+
+class LoginRequest(BaseModel):
+    """Sign in with email + password."""
+
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class GoogleSignInRequest(BaseModel):
+    """Sign in with a Google Identity ID token."""
+
+    credential: str = Field(min_length=16, max_length=8192)
+
+
+class ChangePasswordRequest(BaseModel):
+    """Set a new password; the current one is required when the account has one."""
+
+    current_password: str = Field(default="", max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class DeleteAccountRequest(BaseModel):
+    """Confirm account deletion by typing the account email, plus the password if set."""
+
+    confirm_email: str = Field(min_length=3, max_length=254)
+    password: str = Field(default="", max_length=128)
+
+
+class UserProfile(BaseModel):
+    """Who the caller is. Guests have no email."""
+
+    user_id: str = Field(min_length=1)
+    is_guest: bool = True
+    email: str | None = None
+    display_name: str = ""
+    has_password: bool = False
+    has_google: bool = False
+    created_at: str | None = None
+    password_removed: bool = False
+
+
+class PublicConfig(BaseModel):
+    """Settings the website needs before anyone signs in."""
+
+    accounts_available: bool
+    google_client_id: str = ""
+    platform_ai_available: bool = False
+    slides_supported: bool = True
+    max_upload_bytes: int
+    free_plan: dict[str, int]
+    byok_max_pages: int
+
+
+class RenameSessionRequest(BaseModel):
+    """Rename a saved study session."""
+
+    title: str = Field(min_length=1, max_length=120)
+
+
 class ByokValidateResponse(BaseModel):
     """Validation result for a user-supplied BYOK key (never contains the raw key)."""
 

@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -20,6 +21,12 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
     trusted_proxies: list[str] = Field(default_factory=list)
+
+    # Accounts (email + password always; Google needs an OAuth web client ID)
+    accounts_enabled: bool = True
+    google_client_id: str = ""
+    account_token_ttl_seconds: int = 60 * 60 * 24 * 30
+    auth_rate_limit_per_min: int = 10
 
     # Gemini API & BYOK encryption
     gemini_api_key: str = ""
@@ -80,6 +87,11 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @property
+    def accounts_available(self) -> bool:
+        """Accounts need storage that outlives the process; Vercel's /tmp does not."""
+        return self.accounts_enabled and not os.environ.get("VERCEL")
 
     def ensure_directories(self) -> None:
         """Create required runtime directories if they do not exist."""
