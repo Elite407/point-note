@@ -65,7 +65,7 @@ export default function ActionErrorBanner({
           {isQuotaExceeded ? (
             <>
               <p className="font-semibold text-rose-900">
-                Managed credits used — switch to BYOK to keep studying with your own Gemini API key.
+                You’ve used your credits for now. Add your own Gemini key to keep going.
               </p>
               {errorInfo.message && <p className="text-rose-800/90">{errorInfo.message}</p>}
             </>
@@ -74,8 +74,8 @@ export default function ActionErrorBanner({
               <p>{errorInfo.message}</p>
               <p className="text-[11px] font-medium text-rose-700 tabular-nums">
                 {secondsLeft > 0
-                  ? `Rate-limit cooldown: retry available in ${secondsLeft}s.`
-                  : 'Rate-limit cooldown cleared — ready to retry.'}
+                  ? `You can try again in ${secondsLeft} seconds.`
+                  : 'You can try again now.'}
               </p>
             </>
           ) : (
@@ -109,7 +109,7 @@ export default function ActionErrorBanner({
               className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 cursor-pointer"
             >
               <KeyRound className="h-3 w-3" />
-              <span>{isQuotaExceeded ? 'Switch to BYOK' : 'Open Settings / BYOK'}</span>
+              <span>Add your key</span>
             </button>
           )}
         </div>

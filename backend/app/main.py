@@ -124,8 +124,8 @@ _SAFE_IMAGE_FILENAME_RE = re.compile(r"^page_\d{3}_(display|ink_mask)\.png$")
 _AUTH_COOKIE_NAME = "pn_session"
 _VERCEL_MAX_BODY_BYTES = 4_500_000
 _MISSING_KEY_DETAIL = (
-    "No Gemini API key configured. Add your Gemini API key in Settings (BYOK) "
-    "or configure GEMINI_API_KEY on the server."
+    "No Gemini API key configured. Included credits are off on this server right now, "
+    "so add your own Gemini key in Settings."
 )
 
 
@@ -441,7 +441,7 @@ def create_app(
         await job_manager.emit(
             job_id,
             event_type="stage1_started",
-            message="Normalizing files, checking sharpness, and extracting ink masks...",
+            message="Preparing your pages and checking they are sharp...",
             status="processing",
         )
 
@@ -555,7 +555,7 @@ def create_app(
                 await job_manager.emit(
                     job_id,
                     event_type="completed",
-                    message="Matched verified layout cache (0 indexing credits).",
+                    message="You uploaded this before, so reading it again is free.",
                     status="completed",
                     data={"session_id": session.session_id, "cache_hit": True},
                 )
@@ -632,7 +632,7 @@ def create_app(
                     await job_manager.emit(
                         job_id,
                         event_type="stage2_done",
-                        message="Layout segmentation and Gate 2 ink coverage verified.",
+                        message="Found everything on your pages.",
                         data={
                             "ink_coverage": {p.page_number: p.ink_coverage for p in session.pages},
                         },
@@ -641,7 +641,7 @@ def create_app(
                     await job_manager.emit(
                         job_id,
                         event_type="stage2_5_started",
-                        message="Transcribing high-resolution math, matrices, and tables...",
+                        message="Reading maths and tables up close...",
                     )
                     t25 = time.perf_counter()
                     session, trans_usages = await transcribe_session(
@@ -692,7 +692,7 @@ def create_app(
             await job_manager.emit(
                 job_id,
                 event_type="completed",
-                message="Session ready for walkthrough and Circle & Ask.",
+                message="Your notes are ready.",
                 status="completed",
                 data={"session_id": session_id, "cache_hit": False},
             )
@@ -895,7 +895,7 @@ def create_app(
                     await job_manager.emit(
                         job_id,
                         event_type="failed",
-                        message="Session ingestion cancelled.",
+                        message="Reading your notes was cancelled.",
                         status="failed",
                         data={"error": "cancelled"},
                     )
@@ -1493,7 +1493,10 @@ def create_app(
                 logger.exception("Failed to save BYOK key due to server configuration")
                 raise HTTPException(
                     status_code=500,
-                    detail="Server BYOK encryption is not configured properly.",
+                    detail=(
+                        "This server can't save keys right now. "
+                        "Use the key without saving it instead."
+                    ),
                 ) from exc
 
         return ByokValidateResponse(

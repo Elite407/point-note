@@ -9,7 +9,7 @@ const STATUS_BADGE = {
 
 /**
  * Day 14–15 Pipeline Inspector:
- * Live Stage 2 Page Block Registry + Gate 1/2 diagnostics + persistent canvas overlay toggle
+ * Live What was found on this page + Gate 1/2 diagnostics + persistent canvas overlay toggle
  * + live Stage 1–4 execution trace telemetry from GET /api/sessions/{id}/trace.
  */
 export default function PipelineInspector({
@@ -31,7 +31,7 @@ export default function PipelineInspector({
         <div className="flex items-start justify-between gap-2">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Stage 2 Page Block Registry
+              What was found on this page
             </p>
             <p className="text-[11px] text-slate-500 mt-0.5">
               {page ? `Page ${page.page_number} · ${page.width}×${page.height}px` : 'No page active'}
@@ -66,7 +66,7 @@ export default function PipelineInspector({
             ) : (
               <EyeOff className="h-3.5 w-3.5 text-slate-500" />
             )}
-            <span>Pin Block Overlay on All Tabs</span>
+            <span>Always outline these on the page</span>
           </span>
           <span className="text-[10px] font-semibold uppercase tracking-wide">
             {overlayPinned ? 'On' : 'Tab only'}
@@ -109,7 +109,7 @@ export default function PipelineInspector({
         <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             <Activity className="h-3 w-3 text-indigo-600" />
-            <span>Pipeline Execution Trace</span>
+            <span>Processing steps</span>
           </div>
           <ul className="space-y-1.5">
             {events.map((evt, idx) => (

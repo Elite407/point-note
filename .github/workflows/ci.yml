@@ -54,7 +54,7 @@ jobs:
         run: pytest -v tests
 
   frontend-ci:
-    name: Frontend Lint & Build
+    name: Frontend Lint, Test & Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -86,6 +86,11 @@ jobs:
         if: steps.check_fe.outputs.exists == 'true'
         working-directory: frontend
         run: npm run lint
+
+      - name: Test frontend
+        if: steps.check_fe.outputs.exists == 'true'
+        working-directory: frontend
+        run: npm test
 
       - name: Build frontend
         if: steps.check_fe.outputs.exists == 'true'

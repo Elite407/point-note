@@ -41,8 +41,8 @@ import { formatCrossPageLabel, getDependencyPageNumbers } from '../utils/spotlig
 
 const SIDEBAR_TABS = [
   { id: 'walkthrough', label: 'Walkthrough', icon: Footprints },
-  { id: 'ask', label: 'Circle & Ask', icon: MessageCircleQuestion },
-  { id: 'debug', label: 'Pipeline Debug', icon: Bug },
+  { id: 'ask', label: 'Ask', icon: MessageCircleQuestion },
+  { id: 'debug', label: 'Details', icon: Bug },
 ];
 
 const MIN_ZOOM_PCT = Math.round(MIN_ZOOM_SCALE * 100);
@@ -514,7 +514,7 @@ export default function WorkspacePage() {
     : askMessages;
 
   return (
-    <div className="h-screen flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
+    <div className="h-dvh flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
       <TopBar
         sessions={sessions}
         activeSession={activeSession}
@@ -551,8 +551,16 @@ export default function WorkspacePage() {
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
         {/* Main 68%: NoteCanvas + toolbar + PageStrip */}
-        <main className="flex-1 lg:w-[68%] min-w-0 min-h-0 flex flex-col bg-slate-100/80">
-          <div className="h-11 shrink-0 border-b border-slate-200 bg-white/90 px-4 flex items-center justify-between gap-3">
+        <main
+          className={`lg:flex-1 lg:h-auto lg:w-[68%] min-w-0 min-h-0 flex flex-col bg-slate-100/80 ${
+            activeSession ? 'h-[50dvh] shrink-0 lg:shrink' : 'flex-1'
+          }`}
+        >
+          <div
+            className={`h-11 shrink-0 border-b border-slate-200 bg-white/90 px-3 sm:px-4 items-center justify-between gap-2 ${
+              activeSession ? 'flex' : 'hidden lg:flex'
+            }`}
+          >
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -564,7 +572,7 @@ export default function WorkspacePage() {
               >
                 <ZoomOut className="h-4 w-4" />
               </button>
-              <span className="w-12 text-center text-xs font-semibold text-slate-700 tabular-nums">
+              <span className="hidden sm:inline w-12 text-center text-xs font-semibold text-slate-700 tabular-nums">
                 {zoomPct}%
               </span>
               <button
@@ -581,10 +589,11 @@ export default function WorkspacePage() {
                 type="button"
                 disabled={!activePage || !canResetView}
                 onClick={() => canvasRef.current?.resetView()}
+                aria-label="Reset view"
                 className="ml-1 inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
               >
                 <RotateCcw className="h-3 w-3" />
-                <span>Reset View</span>
+                <span className="hidden sm:inline">Reset view</span>
               </button>
             </div>
 
@@ -592,11 +601,12 @@ export default function WorkspacePage() {
               <button
                 type="button"
                 aria-pressed={spotlightEnabled}
+                aria-label="Spotlight"
                 disabled={!activeStep}
                 onClick={() => setSpotlightEnabled((v) => !v)}
                 title={
                   activeStep
-                    ? 'Toggle spotlight focus and dependency links'
+                    ? 'Highlight the current step'
                     : 'Available once a walkthrough is loaded'
                 }
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
@@ -610,17 +620,18 @@ export default function WorkspacePage() {
                 ) : (
                   <EyeOff className="h-3.5 w-3.5" />
                 )}
-                <span>Spotlight</span>
+                <span className="hidden sm:inline">Spotlight</span>
               </button>
 
               <button
                 type="button"
                 aria-pressed={autoZoom}
+                aria-label="Auto zoom"
                 onClick={() => setAutoZoom((v) => !v)}
                 title={
                   autoZoom
-                    ? 'Auto-Zoom is On: smoothly frames the active step. Click for Full Page.'
-                    : 'Full Page view. Click to auto-zoom into each active step.'
+                    ? 'Zooms to each step. Click to show the full page.'
+                    : 'Showing the full page. Click to zoom to each step.'
                 }
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   autoZoom
@@ -629,7 +640,7 @@ export default function WorkspacePage() {
                 }`}
               >
                 {autoZoom ? <Focus className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-                <span>{autoZoom ? 'Auto-Zoom: On' : 'Full Page'}</span>
+                <span className="hidden sm:inline">Auto zoom</span>
               </button>
 
               <button
@@ -642,7 +653,7 @@ export default function WorkspacePage() {
                 }}
                 title={
                   activePage
-                    ? 'Drag a box around any spot or click a Stage 2 block to ask'
+                    ? 'Draw a box around a spot to ask about it'
                     : 'Upload notes first to circle a spot'
                 }
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
@@ -652,7 +663,7 @@ export default function WorkspacePage() {
                 }`}
               >
                 <Crosshair className="h-3.5 w-3.5" />
-                <span>Circle a Spot</span>
+                <span>Circle</span>
               </button>
             </div>
           </div>
@@ -683,6 +694,7 @@ export default function WorkspacePage() {
               <div className="p-4 w-full flex justify-center overflow-auto max-h-full">
                 <UploadDropzone
                   maxPagesPerSession={quota?.max_pages_per_session ?? 5}
+                  hasKey={Boolean(getSessionByokKey() || quota?.saved_byok_hint)}
                   asyncJobsSupported={asyncJobsSupported}
                   onSessionReady={handleSessionReady}
                   onOpenSettings={() => setIsSettingsOpen(true)}
@@ -701,7 +713,11 @@ export default function WorkspacePage() {
         </main>
 
         {/* Sidebar 32%: Walkthrough, Circle & Ask, Pipeline Debug */}
-        <aside className="lg:w-[32%] lg:min-w-[340px] lg:max-w-[460px] min-h-0 border-t lg:border-t-0 lg:border-l border-slate-200 bg-white flex flex-col">
+        <aside
+          className={`flex-1 lg:flex-none lg:w-[32%] lg:min-w-[340px] lg:max-w-[460px] min-h-0 border-t lg:border-t-0 lg:border-l border-slate-200 bg-white flex-col ${
+            activeSession ? 'flex' : 'hidden lg:flex'
+          }`}
+        >
           <div
             role="tablist"
             aria-label="Tutor sidebar sections"

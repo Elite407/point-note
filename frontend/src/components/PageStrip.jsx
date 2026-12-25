@@ -12,17 +12,14 @@ export default function PageStrip({
       <div className="h-14 shrink-0 border-t border-slate-200 bg-white px-4 flex items-center justify-between text-xs text-slate-500">
         <div className="flex items-center gap-2">
           <FileText className="h-3.5 w-3.5 text-slate-400" />
-          <span>Supports handwritten photos (JPG/PNG), lecture PDFs, and PPT/PPTX decks</span>
+          <span>Your pages will appear here</span>
         </div>
-        <span className="hidden sm:inline font-medium text-slate-400">
-          Stage 1 → 5 Grounded Spatial Pipeline
-        </span>
       </div>
     );
   }
 
   return (
-    <div className="h-20 shrink-0 border-t border-slate-200 bg-white px-4 flex items-center gap-2.5 overflow-x-auto">
+    <div className="h-14 lg:h-20 shrink-0 border-t border-slate-200 bg-white px-4 flex items-center gap-2.5 overflow-x-auto">
       {pages.map((page) => {
         const isActive = page.page_number === activePageNumber;
         const hasDependency = Boolean(dependencyPageNumbers?.has?.(page.page_number));
@@ -47,7 +44,7 @@ export default function PageStrip({
                     : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 hover:bg-white'
             }`}
           >
-            <div className="h-12 w-10 rounded bg-slate-200 overflow-hidden border border-slate-200 shrink-0 flex items-center justify-center">
+            <div className="h-8 w-7 lg:h-12 lg:w-10 rounded bg-slate-200 overflow-hidden border border-slate-200 shrink-0 flex items-center justify-center">
               <img
                 src={page.display_url}
                 alt={`Page ${page.page_number}`}
@@ -65,33 +62,33 @@ export default function PageStrip({
                 </span>
                 {hasDependency && (
                   <span
-                    title="Referenced by active step"
+                    title="Used in this step"
                     className="inline-flex items-center rounded-full bg-amber-100 p-0.5 text-amber-700"
                   >
                     <Link2 className="h-2.5 w-2.5" aria-hidden="true" />
-                    <span className="sr-only">Referenced by active step</span>
+                    <span className="sr-only">Used in this step</span>
                   </span>
                 )}
                 {isStepHomeAway && (
                   <span
-                    title="Active step is on this page"
+                    title="This step is on this page"
                     className="inline-flex h-2 w-2 rounded-full bg-indigo-500"
                   >
-                    <span className="sr-only">Active step is on this page</span>
+                    <span className="sr-only">This step is on this page</span>
                   </span>
                 )}
                 {page.is_blurry && (
                   <span
-                    title="Low sharpness detected in Stage 1"
+                    title="This page looks blurry"
                     className="inline-flex items-center"
                   >
                     <AlertTriangle className="h-3 w-3 text-amber-500" aria-hidden="true" />
-                    <span className="sr-only">Low sharpness detected in Stage 1</span>
+                    <span className="sr-only">This page looks blurry</span>
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-500">
-                {page.blocks?.length || 0} blocks · {Math.round((page.ink_coverage || 0) * 100)}%
+              <p className="hidden lg:block text-[11px] text-slate-500">
+                {Math.round((page.ink_coverage || 0) * 100)}% read
               </p>
             </div>
           </button>

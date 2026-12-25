@@ -20,7 +20,7 @@ function MeterBar({ label, windowData }) {
       <div className="flex items-center justify-between text-xs">
         <span className="font-medium text-slate-700">{label}</span>
         <span className="text-slate-500">
-          {unlimited ? 'Unlimited (BYOK)' : `${windowData.remaining} / ${windowData.limit} left`}
+          {unlimited ? 'No limit' : `${windowData.remaining} / ${windowData.limit} left`}
         </span>
       </div>
       <div
@@ -30,7 +30,7 @@ function MeterBar({ label, windowData }) {
         aria-valuemax={unlimited ? undefined : limit}
         aria-valuenow={unlimited ? undefined : used}
         aria-valuetext={
-          unlimited ? 'Unlimited with BYOK' : `${windowData.remaining} of ${windowData.limit} left`
+          unlimited ? 'No limit' : `${windowData.remaining} of ${windowData.limit} left`
         }
         className="h-2 rounded-full bg-slate-100 overflow-hidden"
       >
@@ -138,7 +138,7 @@ export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdate
       setSessionByokKey('');
       setApiKeyInput('');
       setShowKey(false);
-      setFeedback({ ok: true, text: 'BYOK key cleared. Switched back to managed credits.' });
+      setFeedback({ ok: true, text: 'Your key was removed. You’re back on the included credits.' });
       await onQuotaUpdated?.();
     } catch (err) {
       setFeedback({ ok: false, text: err.message || 'Could not clear saved server key.' });
@@ -165,18 +165,17 @@ export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdate
             </div>
             <div>
               <h2 id={titleId} className="text-sm font-semibold text-slate-900">
-                AI Credits &amp; Bring Your Own Key (BYOK)
+                Credits and Gemini key
               </h2>
               <p className="text-xs text-slate-500">
-                Plan: <span className="font-medium uppercase">{quota?.plan || 'free'}</span> · Max{' '}
-                {quota?.max_pages_per_session ?? 5} pages/session
+                Up to {quota?.max_pages_per_session ?? 5} pages per upload
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close modal"
+            aria-label="Close settings"
             className="rounded-lg p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -187,23 +186,23 @@ export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdate
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Credit Quotas
+                Credits
               </span>
               {isByokActive && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                  <ShieldCheck className="h-3 w-3" /> BYOK Active (0 Platform Credits)
+                  <ShieldCheck className="h-3 w-3" /> Using your key
                 </span>
               )}
             </div>
             {quota ? (
               <div className="space-y-2.5">
-                <MeterBar label="Current Session Cap" windowData={quota.session} />
-                <MeterBar label="Daily Cap (24h)" windowData={quota.daily} />
-                <MeterBar label="Weekly Cap (7d)" windowData={quota.weekly} />
+                <MeterBar label="These notes" windowData={quota.session} />
+                <MeterBar label="Today" windowData={quota.daily} />
+                <MeterBar label="This week" windowData={quota.weekly} />
               </div>
             ) : (
               <p className="text-xs text-slate-500">
-                Start the FastAPI backend on port 8000 to load live credit usage.
+                Credits can’t be loaded right now.
               </p>
             )}
           </div>
@@ -211,16 +210,16 @@ export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdate
           <form onSubmit={handleValidateAndActivate} className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="byok-input" className="text-xs font-semibold text-slate-700">
-                User Gemini API Key (X-User-Gemini-Key)
+                Your Gemini API key
               </label>
               {hasSessionKey ? (
                 <span className="text-[11px] text-emerald-700 font-medium">
-                  Session key: {sessionKeyHint}
+                  In this tab: {sessionKeyHint}
                 </span>
               ) : (
                 quota?.saved_byok_hint && (
                   <span className="text-[11px] text-emerald-700 font-medium">
-                    Saved on server: {quota.saved_byok_hint}
+                    Saved: {quota.saved_byok_hint}
                   </span>
                 )
               )}
@@ -253,7 +252,7 @@ export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdate
                 onChange={(e) => setSaveOnServer(e.target.checked)}
                 className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
               />
-              <span>Save encrypted on server (Fernet AES-128) instead of session-only</span>
+              <span>Save it, encrypted. Otherwise it’s forgotten when you close this tab.</span>
             </label>
 
             {feedback && (
@@ -277,14 +276,14 @@ export default function QuotaAndKeyModal({ isOpen, onClose, quota, onQuotaUpdate
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Clear BYOK</span>
+                <span>Remove key</span>
               </button>
               <button
                 type="submit"
                 disabled={submitting}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
               >
-                {submitting ? 'Validating…' : 'Validate & Activate'}
+                {submitting ? 'Checking…' : 'Check and use key'}
               </button>
             </div>
           </form>

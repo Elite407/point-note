@@ -20,7 +20,7 @@ import { getCrossPageDependencyRefs } from '../utils/spotlight.js';
 const TONE_OPTIONS = [
   { id: 'friend', label: 'Friend', hint: 'Warm, intuition-first buddy' },
   { id: 'prof', label: 'Prof', hint: 'Formal, rigorous derivations' },
-  { id: 'exam_cram', label: 'Exam Cram', hint: 'Fast formula & trick recap' },
+  { id: 'exam_cram', label: 'Exam cram', hint: 'Fast formula & trick recap' },
 ];
 
 const LANGUAGE_OPTIONS = [
@@ -37,8 +37,8 @@ function isEditableTarget(target) {
 }
 
 /**
- * Day 14 Walkthrough Panel:
- * - Tone × Language switcher (Friend + English active in Sprint 1; others gated cleanly)
+ * Walkthrough panel:
+ * - Tone and language switcher (styles outside the plan are locked)
  * - Step cards with Previous / Next + ← / → keyboard shortcuts
  * - Auto page-flip callback via onGoToStep, KaTeX math rendering, and cross-page refs
  */
@@ -107,19 +107,19 @@ export default function WalkthroughPanel({
   const revealedCount = revealedSpotIndices.filter((idx) => idx >= 0 && idx < primarySpotCount).length;
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       {/* Live Page Coverage & Block Summary Strip */}
       {activePage && (
         <button
           type="button"
           onClick={() => onOpenInspector?.()}
-          title="Inspect Stage 2 blocks and execution trace in Pipeline Debug"
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-center justify-between gap-2 text-[11px] hover:border-indigo-200 hover:bg-indigo-50/30 transition-colors cursor-pointer"
+          title="See what was read on this page"
+          className="hidden lg:flex w-full rounded-xl border border-slate-200 bg-white px-3 py-2 items-center justify-between gap-2 text-[11px] hover:border-indigo-200 hover:bg-indigo-50/30 transition-colors cursor-pointer"
         >
           <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
             <Layers className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
             <span>
-              Page {activePage.page_number} · {activePage.blocks?.length || 0} blocks
+              Page {activePage.page_number} · {activePage.blocks?.length || 0} parts found
             </span>
           </span>
           <span
@@ -128,7 +128,7 @@ export default function WalkthroughPanel({
               pageInkPass ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
             }`}
           >
-            Ink {pageInkPct}%
+            {pageInkPct}% read
           </span>
         </button>
       )}
@@ -139,11 +139,10 @@ export default function WalkthroughPanel({
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             <span className="inline-flex items-center gap-1">
               <UserRound className="h-3 w-3" />
-              <span>Persona</span>
+              <span>Style</span>
             </span>
-            <span className="font-normal normal-case text-slate-400">Stage 4-only switch</span>
           </div>
-          <div className="grid grid-cols-3 gap-1" role="group" aria-label="Explanation persona">
+          <div className="grid grid-cols-3 gap-1" role="group" aria-label="Explanation style">
             {TONE_OPTIONS.map((tone) => {
               const allowed = allowedTones.includes(tone.id);
               const active = selectedTone === tone.id;
@@ -242,14 +241,14 @@ export default function WalkthroughPanel({
               ) : (
                 <Eye className="h-3.5 w-3.5 text-slate-500 shrink-0" />
               )}
-              <span className="truncate">Hide Highlighted Spots</span>
+              <span className="truncate">Hide highlighted spots</span>
             </span>
             <span
               className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                 quickRecallEnabled ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'
               }`}
             >
-              {quickRecallEnabled ? 'Recall On' : 'Off'}
+              {quickRecallEnabled ? 'On' : 'Off'}
             </span>
           </button>
           {quickRecallEnabled && (
@@ -257,200 +256,199 @@ export default function WalkthroughPanel({
               {spotlightEnabled
                 ? primarySpotCount > 0 && revealedCount > 0
                   ? `${revealedCount}/${primarySpotCount} revealed · changing steps re-hides spots`
-                  : 'Quick Recall active · click any blurred spot to reveal it.'
-                : 'Spotlight is off — turn Spotlight on above the canvas to mask spots.'}
+                  : 'Try to remember what’s there, then click a blurred spot to check.'
+                : 'Turn on Spotlight above the page to use this.'}
             </p>
           )}
         </div>
       )}
 
       {/* Loading / Step Card / Empty State */}
-      {loading ? (
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="walkthrough-loading"
-          className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-5 text-center space-y-2.5"
-        >
-          <Loader2 className="h-6 w-6 text-indigo-600 animate-spin mx-auto" />
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-indigo-950">
-              Generating {activeToneLabel} · {activeLangLabel} Walkthrough…
-            </p>
-            <p className="text-[11px] text-indigo-800/80 leading-relaxed">
-              Stage 3 plans the dependency DAG &amp; Teaching Beats, then Stage 4 writes grounded
-              step explanations.
-            </p>
+      {/* On phones the explanation comes before the settings above. */}
+      <div className="order-first lg:order-none">
+        {loading ? (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="walkthrough-loading"
+            className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-5 text-center space-y-2.5"
+          >
+            <Loader2 className="h-6 w-6 text-indigo-600 animate-spin mx-auto" />
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-indigo-950">
+                Writing your {activeToneLabel} walkthrough in {activeLangLabel}…
+              </p>
+              <p className="text-[11px] text-indigo-800/80 leading-relaxed">
+                Working out the order of the steps, then checking each explanation against your page.
+              </p>
+            </div>
           </div>
-        </div>
-      ) : activeStep ? (
-        <div
-          data-testid="walkthrough-step-card"
-          className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
-              <Sparkles className="h-3 w-3 shrink-0" />
-              <span>
-                Step {activeStep.step_number} of {steps.length}
+        ) : activeStep ? (
+          <div
+            data-testid="walkthrough-step-card"
+            className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+                <Sparkles className="h-3 w-3 shrink-0" />
+                <span>
+                  Step {activeStep.step_number} of {steps.length}
+                </span>
               </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => onJumpToPage?.(activeStep.page_number)}
-              className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-200 cursor-pointer"
-              title={`Jump to page ${activeStep.page_number}`}
-            >
-              Page {activeStep.page_number}
-            </button>
-          </div>
-
-          {viewingDifferentPage && (
-            <button
-              type="button"
-              onClick={() =>
-                onReturnToStep ? onReturnToStep() : onJumpToPage?.(activeStep.page_number)
-              }
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
-            >
-              <ArrowLeft className="h-3 w-3 shrink-0" />
-              <span>Back to Step {activeStep.step_number} (Page {activeStep.page_number})</span>
-            </button>
-          )}
-
-          {steps.length > 1 && (
-            <div className="flex flex-wrap gap-1" aria-label="Jump to walkthrough step">
-              {steps.map((step, idx) => {
-                const isCurrent = idx === safeIndex;
-                return (
-                  <button
-                    key={`step-pill-${step.step_number}-${idx}`}
-                    type="button"
-                    aria-current={isCurrent ? 'step' : undefined}
-                    onClick={() => onGoToStep?.(idx)}
-                    className={`h-6 min-w-6 rounded-md px-1.5 text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
-                      isCurrent
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {step.step_number}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="space-y-1">
-            <h2 className="text-sm font-semibold text-slate-900">{activeStep.title}</h2>
-            <p className="text-[11px] font-medium text-indigo-600">{activeStep.spatial_cue}</p>
-          </div>
-
-          {activeStep.visual_callout && (
-            <div className="rounded-lg border border-indigo-100 bg-indigo-50/55 px-3 py-2 text-[11px] font-medium text-indigo-900">
-              <MathText text={activeStep.visual_callout} />
-            </div>
-          )}
-
-          <MathText
-            text={activeStep.explanation}
-            className="text-xs text-slate-700 leading-relaxed"
-          />
-
-          {activeStep.why_this_matters && (
-            <div className="rounded-lg border border-emerald-100 bg-emerald-50/55 px-3 py-2 space-y-0.5">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
-                Why This Matters
-              </p>
-              <MathText
-                text={activeStep.why_this_matters}
-                className="text-[11px] text-emerald-950 leading-relaxed"
-              />
-            </div>
-          )}
-
-          {crossPageRefs.length > 0 && (
-            <div className="space-y-1 pt-1">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">
-                Cross-Page Dependencies
-              </p>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {crossPageRefs.map((ref, idx) => (
-                  <button
-                    key={`${ref.block_id || idx}-${ref.page_number}`}
-                    type="button"
-                    data-testid="cross-page-dep-badge"
-                    onClick={() =>
-                      onInspectDependencyRef
-                        ? onInspectDependencyRef(ref)
-                        : onJumpToPage?.(ref.page_number)
-                    }
-                    className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100 cursor-pointer transition-colors"
-                  >
-                    <Link2 className="h-3 w-3 text-amber-600 shrink-0" />
-                    <span>{ref.displayLabel}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between pt-2.5 border-t border-slate-100">
-            <button
-              type="button"
-              disabled={safeIndex <= 0}
-              onClick={() => onGoToStep?.(safeIndex - 1)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              <span>Previous</span>
-            </button>
-            <span className="hidden sm:inline text-[10px] text-slate-400">← / → keys</span>
-            <button
-              type="button"
-              disabled={safeIndex >= steps.length - 1}
-              onClick={() => onGoToStep?.(safeIndex + 1)}
-              className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <span>Next</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
-              Walkthrough Panel
-            </p>
-            <h2 className="text-sm font-semibold text-slate-900">
-              Step-by-Step Grounded Explanations
-            </h2>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              {hasSession
-                ? `No walkthrough cached for ${activeToneLabel} · ${activeLangLabel} yet. Run Stages 3 & 4 to generate grounded steps.`
-                : 'Once notes are uploaded, Teaching Beats from Stage 3 & Stage 4 render here with KaTeX math, ← / → keyboard navigation, and auto page-flipping.'}
-            </p>
-          </div>
-          {hasSession && onGenerateWalkthrough && (
-            <div className="space-y-1.5">
               <button
                 type="button"
-                onClick={() => onGenerateWalkthrough(selectedTone, selectedLanguage)}
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors shadow-xs cursor-pointer"
+                onClick={() => onJumpToPage?.(activeStep.page_number)}
+                className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-200 cursor-pointer"
+                title={`Jump to page ${activeStep.page_number}`}
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>
-                  Generate {activeToneLabel} · {activeLangLabel} Walkthrough
-                </span>
+                Page {activeStep.page_number}
               </button>
-              <p className="text-center text-[10px] text-slate-400">
-                Reuses cached Stages 1–3 · ~1 credit (0 if cached)
+            </div>
+
+            {viewingDifferentPage && (
+              <button
+                type="button"
+                onClick={() =>
+                  onReturnToStep ? onReturnToStep() : onJumpToPage?.(activeStep.page_number)
+                }
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+              >
+                <ArrowLeft className="h-3 w-3 shrink-0" />
+                <span>Back to Step {activeStep.step_number} (Page {activeStep.page_number})</span>
+              </button>
+            )}
+
+            {steps.length > 1 && (
+              <div className="flex flex-wrap gap-1" aria-label="Jump to walkthrough step">
+                {steps.map((step, idx) => {
+                  const isCurrent = idx === safeIndex;
+                  return (
+                    <button
+                      key={`step-pill-${step.step_number}-${idx}`}
+                      type="button"
+                      aria-current={isCurrent ? 'step' : undefined}
+                      onClick={() => onGoToStep?.(idx)}
+                      className={`h-6 min-w-6 rounded-md px-1.5 text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                        isCurrent
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {step.step_number}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <h2 className="font-display text-lg font-bold text-slate-900">{activeStep.title}</h2>
+              <p className="text-xs font-medium text-indigo-600">{activeStep.spatial_cue}</p>
+            </div>
+
+            {activeStep.visual_callout && (
+              <div className="rounded-lg border border-indigo-100 bg-indigo-50/55 px-3 py-2 text-[11px] font-medium text-indigo-900">
+                <MathText text={activeStep.visual_callout} />
+              </div>
+            )}
+
+            <MathText
+              text={activeStep.explanation}
+              className="text-sm text-slate-700 leading-relaxed"
+            />
+
+            {activeStep.why_this_matters && (
+              <div className="rounded-lg border border-emerald-100 bg-emerald-50/55 px-3 py-2 space-y-0.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+                  Why this matters
+                </p>
+                <MathText
+                  text={activeStep.why_this_matters}
+                  className="text-[11px] text-emerald-950 leading-relaxed"
+                />
+              </div>
+            )}
+
+            {crossPageRefs.length > 0 && (
+              <div className="space-y-1 pt-1">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">
+                  From another page
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {crossPageRefs.map((ref, idx) => (
+                    <button
+                      key={`${ref.block_id || idx}-${ref.page_number}`}
+                      type="button"
+                      data-testid="cross-page-dep-badge"
+                      onClick={() =>
+                        onInspectDependencyRef
+                          ? onInspectDependencyRef(ref)
+                          : onJumpToPage?.(ref.page_number)
+                      }
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100 cursor-pointer transition-colors"
+                    >
+                      <Link2 className="h-3 w-3 text-amber-600 shrink-0" />
+                      <span>{ref.displayLabel}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between pt-2.5 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={safeIndex <= 0}
+                onClick={() => onGoToStep?.(safeIndex - 1)}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                <span>Previous</span>
+              </button>
+              <span className="hidden sm:inline text-[10px] text-slate-400">← / → keys</span>
+              <button
+                type="button"
+                disabled={safeIndex >= steps.length - 1}
+                onClick={() => onGoToStep?.(safeIndex + 1)}
+                className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <span>Next</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div className="space-y-1.5">
+              <h2 className="text-sm font-semibold text-slate-900">
+                {hasSession ? 'No walkthrough in this style yet' : 'Your walkthrough will appear here'}
+              </h2>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {hasSession
+                  ? `Create one in ${activeToneLabel} style, in ${activeLangLabel}.`
+                  : 'Upload your notes first. Then go through them one step at a time with the Next button or the arrow keys.'}
               </p>
             </div>
-          )}
-        </div>
-      )}
+            {hasSession && onGenerateWalkthrough && (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => onGenerateWalkthrough(selectedTone, selectedLanguage)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors shadow-xs cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>
+                    Create walkthrough
+                  </span>
+                </button>
+                <p className="text-center text-[10px] text-slate-400">
+                  Uses up to 3 credits, or none with your own key
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
