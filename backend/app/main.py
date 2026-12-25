@@ -1,6 +1,5 @@
 import asyncio
 import hashlib
-import hmac
 import logging
 import os
 import re
@@ -28,6 +27,7 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
+from app.account_routes import AccountRouteDeps, build_account_router, new_user_id
 from app.config import Settings, get_settings
 from app.db import get_connection, init_db, void_request_charges
 from app.models.schemas import (
@@ -40,12 +40,22 @@ from app.models.schemas import (
     LanguageType,
     PageInfo,
     PipelineTrace,
+    PublicConfig,
     QuotaStatus,
+    RenameSessionRequest,
     SessionInfo,
     StageTraceEvent,
     TokenUsage,
     ToneType,
     WalkthroughVariant,
+)
+from app.services.accounts import Account, GoogleVerifier, get_account, verify_google_credential
+from app.services.auth_tokens import (
+    VALID_USER_ID_RE,
+    TokenIdentity,
+    read_token,
+    sign_account_token,
+    sign_guest_token,
 )
 from app.services.cache import (
     CacheBackend,
@@ -75,6 +85,7 @@ from app.services.normalizer import (
     SUPPORTED_EXTENSIONS,
     RawUpload,
     SlideConversionError,
+    find_soffice_executable,
     normalize_uploads,
 )
 from app.services.planner import plan_session
@@ -93,12 +104,14 @@ from app.services.rate_limiter import (
 from app.services.segmenter import segment_session
 from app.services.session_store import (
     append_trace_events,
+    delete_session,
     list_sessions,
     load_session,
     load_trace,
     sanitize_session_for_client,
     save_session,
     session_dir_for,
+    update_session,
 )
 from app.services.synthesizer import (
     answer_circle_question,
@@ -110,8 +123,8 @@ from app.services.transcriber import transcribe_session
 logger = logging.getLogger(__name__)
 
 _SAFE_IMAGE_FILENAME_RE = re.compile(r"^page_\d{3}_(display|ink_mask)\.png$")
-_VALID_USER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _AUTH_COOKIE_NAME = "pn_session"
+_VERCEL_MAX_BODY_BYTES = 4_500_000
 _MISSING_KEY_DETAIL = (
     "No Gemini API key configured. Add your Gemini API key in Settings (BYOK) "
     "or configure GEMINI_API_KEY on the server."
@@ -130,25 +143,6 @@ def _sum_usages(usages: list[TokenUsage]) -> TokenUsage:
         total_tokens=sum(u.total_tokens for u in usages),
         credits_charged=sum(u.credits_charged for u in usages),
     )
-
-
-def _sign_user_token(user_id: str, secret: str) -> str:
-    mac = hmac.new(secret.encode("utf-8"), user_id.encode("utf-8"), hashlib.sha256).hexdigest()
-    return f"{user_id}.{mac}"
-
-
-def _verify_user_token(token: str, secret: str) -> str | None:
-    if "." not in token:
-        return None
-    user_id, provided_sig = token.rsplit(".", 1)
-    if not _VALID_USER_ID_RE.fullmatch(user_id):
-        return None
-    expected_sig = hmac.new(
-        secret.encode("utf-8"), user_id.encode("utf-8"), hashlib.sha256
-    ).hexdigest()
-    if hmac.compare_digest(provided_sig, expected_sig):
-        return user_id
-    return None
 
 
 def _client_ip(request: Request, trusted_proxies: list[str]) -> str:
@@ -201,6 +195,7 @@ def create_app(
     quota_guard: QuotaGuard | None = None,
     cache_backend: CacheBackend | None = None,
     rate_limiter: SlidingWindowRateLimiter | None = None,
+    google_verifier: GoogleVerifier | None = None,
 ) -> FastAPI:
     """Create and configure the PointNote FastAPI application."""
     cfg = custom_settings or get_settings()
@@ -252,7 +247,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=cfg.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=[
             "Content-Type",
             "Authorization",
@@ -262,6 +257,58 @@ def create_app(
         expose_headers=["Retry-After", "X-RateLimit-Remaining", "X-Job-Id"],
     )
 
+    def _load_account(user_id: str) -> Account | None:
+        with get_connection(cfg.db_path) as conn:
+            return get_account(conn, user_id)
+
+    def _identify(token: str | None) -> tuple[TokenIdentity, Account | None] | None:
+        """Check a token's signature, then check it against the current account state."""
+        identity = read_token(token, auth_secret) if token else None
+        if identity is None:
+            return None
+        account = _load_account(identity.user_id)
+        if identity.is_account:
+            if account is None or account.token_version != identity.token_version:
+                return None
+        elif account is not None:
+            # The guest signed up; tokens from before that no longer open the account.
+            return None
+        return identity, account
+
+    def _current_guest_id(request: Request) -> str | None:
+        found = _identify(request.cookies.get(_AUTH_COOKIE_NAME))
+        return found[0].user_id if found and not found[0].is_account else None
+
+    def _is_https(request: Request) -> bool:
+        forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+        return request.url.scheme == "https" or forwarded == "https"
+
+    def _set_session_cookie(request: Request, response: Response, token: str) -> None:
+        response.set_cookie(
+            key=_AUTH_COOKIE_NAME,
+            value=token,
+            httponly=True,
+            samesite="lax",
+            secure=_is_https(request),
+            max_age=60 * 60 * 24 * 30,
+        )
+
+    def _account_token(account: Account) -> str:
+        return sign_account_token(
+            account.user_id,
+            account.token_version,
+            auth_secret,
+            ttl_seconds=cfg.account_token_ttl_seconds,
+        )
+
+    def _start_account_session(request: Request, response: Response, account: Account) -> None:
+        _set_session_cookie(request, response, _account_token(account))
+
+    def _clear_session(request: Request, response: Response) -> None:
+        response.delete_cookie(
+            _AUTH_COOKIE_NAME, httponly=True, samesite="lax", secure=_is_https(request)
+        )
+
     def _get_user_id(
         request: Request,
         x_user_id: Annotated[str | None, Header()] = None,
@@ -269,23 +316,23 @@ def create_app(
     ) -> str:
         if authorization and authorization.lower().startswith("bearer "):
             bearer_token = authorization[7:].strip()
-            verified = _verify_user_token(bearer_token, auth_secret)
-            if verified is not None:
-                return verified
+            found = _identify(bearer_token)
+            if found is not None:
+                return found[0].user_id
             raise HTTPException(status_code=401, detail="Invalid authentication token.")
 
-        cookie_token = request.cookies.get(_AUTH_COOKIE_NAME)
-        if cookie_token:
-            verified = _verify_user_token(cookie_token, auth_secret)
-            if verified is not None:
-                return verified
+        found = _identify(request.cookies.get(_AUTH_COOKIE_NAME))
+        if found is not None:
+            return found[0].user_id
 
         if cfg.allow_dev_user_header:
             cleaned = (x_user_id or "").strip()
             if not cleaned:
                 return "local-dev"
-            if not _VALID_USER_ID_RE.fullmatch(cleaned):
+            if not VALID_USER_ID_RE.fullmatch(cleaned):
                 raise HTTPException(status_code=400, detail="Invalid X-User-Id format.")
+            if _load_account(cleaned) is not None:
+                raise HTTPException(status_code=401, detail="Log in to use this account.")
             return cleaned
 
         raise HTTPException(
@@ -652,19 +699,74 @@ def create_app(
     @application.post("/api/auth/session", response_model=AuthSessionResponse)
     def establish_auth_session(request: Request, response: Response) -> AuthSessionResponse:
         """Issue or refresh an HMAC-signed HttpOnly session cookie for the caller."""
-        existing = request.cookies.get(_AUTH_COOKIE_NAME)
-        verified_uid = _verify_user_token(existing, auth_secret) if existing else None
-        user_id = verified_uid or f"u_{uuid4().hex[:16]}"
-        token = _sign_user_token(user_id, auth_secret)
-        response.set_cookie(
-            key=_AUTH_COOKIE_NAME,
-            value=token,
-            httponly=True,
-            samesite="lax",
-            secure=request.url.scheme == "https",
-            max_age=60 * 60 * 24 * 30,
-        )
+        found = _identify(request.cookies.get(_AUTH_COOKIE_NAME))
+        if found is not None and found[1] is not None:
+            user_id = found[1].user_id
+            token = _account_token(found[1])
+        else:
+            user_id = found[0].user_id if found is not None else new_user_id()
+            token = sign_guest_token(user_id, auth_secret)
+        _set_session_cookie(request, response, token)
         return AuthSessionResponse(user_id=user_id, authenticated=True, token=token)
+
+    async def _enforce_auth_rate_limit(request: Request, bucket: str) -> None:
+        ip = _client_ip(request, cfg.trusted_proxies)
+        decision = await resolved_limiter.check(
+            _rate_limit_key("auth", bucket, ip), limit=cfg.auth_rate_limit_per_min
+        )
+        if not decision.allowed:
+            _raise_rate_limit(decision)
+
+    async def _owned_session_ids(user_id: str) -> list[str]:
+        owned = await asyncio.to_thread(list_sessions, cfg.sessions_dir, owner_user_id=user_id)
+        return [s.session_id for s in owned]
+
+    async def _reassign_sessions(from_user: str, to_user: str) -> None:
+        for sid in await _owned_session_ids(from_user):
+            await asyncio.to_thread(update_session, cfg.sessions_dir, sid, owner_user_id=to_user)
+            await resolved_cache.delete(session_cache_key(sid))
+
+    async def _delete_user_sessions(user_id: str) -> None:
+        for sid in await _owned_session_ids(user_id):
+            await asyncio.to_thread(delete_session, cfg.sessions_dir, sid)
+            await resolved_cache.delete(session_cache_key(sid))
+
+    application.include_router(
+        build_account_router(
+            AccountRouteDeps(
+                settings=cfg,
+                google_verifier=google_verifier or verify_google_credential,
+                get_user_id=_get_user_id,
+                current_guest_id=_current_guest_id,
+                enforce_rate_limit=_enforce_auth_rate_limit,
+                start_account_session=_start_account_session,
+                clear_session=_clear_session,
+                reassign_sessions=_reassign_sessions,
+                delete_sessions=_delete_user_sessions,
+            )
+        )
+    )
+
+    on_vercel = bool(os.environ.get("VERCEL"))
+    slides_supported = find_soffice_executable() is not None
+
+    @application.get("/api/config", response_model=PublicConfig)
+    def public_config() -> PublicConfig:
+        """Return the public settings the website needs before anyone signs in."""
+        return PublicConfig(
+            accounts_available=cfg.accounts_available,
+            google_client_id=cfg.google_client_id,
+            platform_ai_available=bool(cfg.gemini_api_key),
+            slides_supported=slides_supported,
+            max_upload_bytes=_VERCEL_MAX_BODY_BYTES if on_vercel else cfg.max_total_upload_bytes,
+            free_plan={
+                "daily_credits": cfg.free_daily_credits,
+                "weekly_credits": cfg.free_weekly_credits,
+                "session_credits": cfg.free_session_credits,
+                "max_pages": cfg.free_max_pages,
+            },
+            byok_max_pages=cfg.max_pages_per_session,
+        )
 
     @application.get("/health")
     def health_check() -> dict[str, str]:
@@ -921,6 +1023,37 @@ def create_app(
         """Retrieve a single session owned by the caller (from L2 cache or disk)."""
         session = await _load_session_cached(session_id, user_id=user_id)
         return sanitize_session_for_client(session)
+
+    @application.patch("/api/sessions/{session_id}", response_model=SessionInfo)
+    async def rename_session(
+        session_id: str,
+        payload: RenameSessionRequest,
+        user_id: Annotated[str, Depends(_get_user_id)],
+    ) -> SessionInfo:
+        """Rename a session owned by the caller."""
+        title = payload.title.strip()
+        if not title:
+            raise HTTPException(status_code=400, detail="Enter a title.")
+        await _load_session_cached(session_id, user_id=user_id)
+        try:
+            updated = await asyncio.to_thread(
+                update_session, cfg.sessions_dir, session_id, title=title
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        await resolved_cache.delete(session_cache_key(session_id))
+        return sanitize_session_for_client(updated)
+
+    @application.delete("/api/sessions/{session_id}")
+    async def remove_session(
+        session_id: str,
+        user_id: Annotated[str, Depends(_get_user_id)],
+    ) -> dict[str, str]:
+        """Permanently delete a session's pages, walkthroughs and trace."""
+        await _load_session_cached(session_id, user_id=user_id)
+        await asyncio.to_thread(delete_session, cfg.sessions_dir, session_id)
+        await resolved_cache.delete(session_cache_key(session_id))
+        return {"status": "deleted"}
 
     @application.get("/api/sessions/{session_id}/trace", response_model=PipelineTrace)
     async def get_session_trace(

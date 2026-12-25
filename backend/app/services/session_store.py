@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 import tempfile
 import threading
 from datetime import UTC, datetime
@@ -66,6 +67,23 @@ def load_session(sessions_dir: Path, session_id: str) -> SessionInfo:
     if not target.exists():
         raise FileNotFoundError(f"Session {session_id!r} not found.")
     return SessionInfo.model_validate_json(target.read_text(encoding="utf-8"))
+
+
+def update_session(sessions_dir: Path, session_id: str, **changes: object) -> SessionInfo:
+    """Apply field changes to a saved session under its lock."""
+    with get_session_lock(session_id):
+        updated = load_session(sessions_dir, session_id).model_copy(update=changes)
+        save_session(sessions_dir, updated)
+        return updated
+
+
+def delete_session(sessions_dir: Path, session_id: str) -> None:
+    """Remove a session's directory, including page images and trace."""
+    s_dir = session_dir_for(sessions_dir, session_id)
+    with get_session_lock(session_id):
+        shutil.rmtree(s_dir, ignore_errors=True)
+    with _LOCK_REGISTRY_GUARD:
+        _SESSION_LOCKS.pop(session_id, None)
 
 
 def list_sessions(
