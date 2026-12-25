@@ -2,14 +2,30 @@ import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { Link, NavLink } from 'react-router-dom';
 import Logo from './Logo.jsx';
+import { useSite } from '../../context/siteContext.js';
 import { primaryButton } from './buttons.js';
 
-const LINKS = [
+const PUBLIC_LINKS = [
   { to: '/demo', label: 'Demo' },
   { to: '/plans', label: 'Plans' },
 ];
 
+function useLinks() {
+  const { config, user, userLoaded } = useSite();
+  if (user && !user.is_guest) {
+    return [
+      ...PUBLIC_LINKS,
+      { to: '/library', label: 'Library' },
+      { to: '/account', label: 'Account' },
+    ];
+  }
+  return userLoaded && config.accounts_available
+    ? [...PUBLIC_LINKS, { to: '/login', label: 'Log in' }]
+    : PUBLIC_LINKS;
+}
+
 export default function SiteHeader() {
+  const links = useLinks();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   const linkClass = ({ isActive }) =>
@@ -20,7 +36,7 @@ export default function SiteHeader() {
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
         <Logo />
         <nav aria-label="Main" className="hidden items-center gap-1 sm:flex">
-          {LINKS.map((link) => (
+          {links.map((link) => (
             <NavLink key={link.to} to={link.to} className={linkClass}>
               {link.label}
             </NavLink>
@@ -46,7 +62,7 @@ export default function SiteHeader() {
           aria-label="Main"
           className="flex flex-col gap-1 border-t border-rule px-5 py-4 sm:hidden"
         >
-          {LINKS.map((link) => (
+          {links.map((link) => (
             <NavLink key={link.to} to={link.to} onClick={close} className={linkClass}>
               {link.label}
             </NavLink>

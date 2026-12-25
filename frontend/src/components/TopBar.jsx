@@ -1,5 +1,9 @@
-import { ChevronDown, Gauge, Plus, Settings, ShieldCheck } from 'lucide-react';
+import { ChevronDown, Gauge, Library, Plus, Settings, ShieldCheck, UserRound } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import Logo from './site/Logo.jsx';
+
+const ICON_LINK =
+  'inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors';
 
 function formatWindow(win) {
   if (!win || win.remaining == null || win.limit == null) {
@@ -20,6 +24,8 @@ export default function TopBar({
   sessions = [],
   activeSession = null,
   onSelectSession,
+  accountsAvailable = false,
+  signedIn = false,
   quota = null,
   quotaLoading = false,
   hasLocalByok = false,
@@ -80,7 +86,7 @@ export default function TopBar({
           </div>
         ) : (
           <span className="text-sm font-medium text-slate-500 truncate">
-            Visual Spatial Note Tutor
+            New notes
           </span>
         )}
       </div>
@@ -131,6 +137,23 @@ export default function TopBar({
           <Settings className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Settings</span>
         </button>
+
+        <Link to="/library" aria-label="Library" title="Library" className={ICON_LINK}>
+          <Library className="h-3.5 w-3.5" />
+          <span className="hidden xl:inline">Library</span>
+        </Link>
+
+        {(signedIn || accountsAvailable) && (
+          <Link
+            to={signedIn ? '/account' : '/login'}
+            aria-label={signedIn ? 'Account' : 'Log in'}
+            title={signedIn ? 'Account' : 'Log in'}
+            className={ICON_LINK}
+          >
+            <UserRound className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">{signedIn ? 'Account' : 'Log in'}</span>
+          </Link>
+        )}
 
         <button
           type="button"

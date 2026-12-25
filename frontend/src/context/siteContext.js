@@ -12,7 +12,14 @@ export const DEFAULT_CONFIG = {
   byok_max_pages: 20,
 };
 
-export const SiteContext = createContext({ config: DEFAULT_CONFIG });
+export const SiteContext = createContext({
+  config: DEFAULT_CONFIG,
+  user: null,
+  userLoaded: false,
+  loadUser: async () => null,
+  setUser: () => {},
+  logOut: async () => {},
+});
 
 export function useSite() {
   return useContext(SiteContext);
