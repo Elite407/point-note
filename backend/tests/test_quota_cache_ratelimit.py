@@ -169,13 +169,13 @@ def test_quota_guard_plan_entitlements_and_byok_validation(tmp_path: Path) -> No
             )
         )
 
-    with pytest.raises(PlanEntitlementError, match="limit of 5 pages"):
+    with pytest.raises(PlanEntitlementError, match="limit is 5 pages"):
         asyncio.run(
             guard.check_and_reserve(
                 user_id="u1", session_id="s1", estimated_credits=2, page_count=6
             )
         )
-    with pytest.raises(PlanEntitlementError, match="Student Pro"):
+    with pytest.raises(PlanEntitlementError, match="own Gemini key"):
         asyncio.run(
             guard.check_and_reserve(
                 user_id="u1", session_id="s1", estimated_credits=1, tone="prof"

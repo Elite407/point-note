@@ -4,6 +4,22 @@
 
 > **Core Insight — Spatial Memory Matters:** When a student studies from a notebook photo or lecture deck, simply reading a wall of text loses *where* every equation, margin arrow, and table lives on the page. PointNote decouples **where things are** (vision + deterministic ink geometry) from **how to teach them** (dependency planning + persona synthesis), so every explanation is anchored to a verified bounding box you can see, zoom into, and interrogate.
 
+**Live site:** [point-note.vercel.app](https://point-note.vercel.app) · **Try it without a key:** [the sample](https://point-note.vercel.app/demo)
+
+---
+
+## Website
+
+| Page | What it does |
+| :--- | :--- |
+| `/` | Landing page with a small sample you can step through |
+| `/demo` | A prepared two-page sample on the real canvas. Makes no API calls beyond loading public settings. |
+| `/plans`, `/privacy`, `/terms` | Limits (read from `/api/config`), data handling and rules |
+| `/signup`, `/login` | Email and password, plus Google when `GOOGLE_CLIENT_ID` is set |
+| `/library` | Search, open, rename and delete saved notes |
+| `/account` | Credits, saved Gemini key, password, log out, delete account |
+| `/app`, `/app/:sessionId` | The workspace. Works for guests too; their notes move into an account when they create one or log in. |
+
 ---
 
 ## Key Features
@@ -151,8 +167,22 @@ PointNote deploys as two separate Vercel projects configured by [`frontend/verce
 
 **Free-tier / Serverless constraints to know:**
 * **`4.5 MB` request body cap:** Vercel Serverless Functions cap incoming HTTP request payloads at `4.5 MB` (whereas local/Docker defaults allow up to `25 MB` per file / `50 MB` total).
-* **Ephemeral `/tmp` storage:** Serverless instances do not provide durable local disk or persistent SQLite storage across cold starts. Async SSE background jobs are disabled when running under Vercel (`health` reports `async_jobs_supported: "no"`).
+* **Storage needs `DATABASE_URL`:** Serverless instances have no durable disk. With a PostgreSQL `DATABASE_URL` (the live site uses Neon), accounts, usage and study sessions are kept there and restored on any instance. Without it, everything lives in `/tmp` and accounts are switched off. Use the pooled connection string.
+* **`500 MB` function bundle cap:** `backend/pyproject.toml` is what Vercel installs. `uvicorn[standard]` sits in its `server` extra, and OpenCV is held at 4.11, to stay under the cap.
+* **No background jobs:** Async SSE background jobs are disabled when running under Vercel (`health` reports `async_jobs_supported: "no"`).
 * **No LibreOffice binary:** `.ppt`/`.pptx` conversion is unavailable in the serverless Python runtime; uploading slides returns HTTP `503` prompting the user to export the deck as PDF. Use local dev or Docker Compose for full `.ppt`/`.pptx` support.
+
+### Settings that switch features on
+
+Set these on the backend. All are optional.
+
+| Variable | Effect |
+| :--- | :--- |
+| `DATABASE_URL` | PostgreSQL instead of SQLite and local files. Required for accounts on Vercel. |
+| `GOOGLE_CLIENT_ID` | Shows Google sign-in. Create an OAuth **Web** client in Google Cloud and add the site to its authorised JavaScript origins. |
+| `GEMINI_API_KEY` | Turns on included credits. Without it, visitors need their own Gemini key. |
+
+Password reset by email is not available, because the project has no email provider.
 
 ---
 
@@ -161,10 +191,15 @@ PointNote deploys as two separate Vercel projects configured by [`frontend/verce
 | Method & Route | Purpose |
 | :--- | :--- |
 | `POST /api/auth/session` | Issue/refresh HMAC-signed `HttpOnly` session cookie (+ bearer token) |
+| `GET /api/config` | Public settings: whether accounts, Google and included credits are on, plus plan limits |
+| `GET /api/auth/me` | Who is signed in; guests get `is_guest: true` |
+| `POST /api/auth/signup` · `/login` · `/google` · `/logout` | Create an account, sign in, sign out |
+| `POST /api/auth/password` · `/delete-account` | Change password (signs out other devices) or delete the account and all its data |
 | `GET /health` | Readiness probe (`status`, `gemini_configured`, `async_jobs_supported`) |
 | `POST /api/sessions` | Upload `.jpg`/`.png`/`.pdf`/`.ppt`/`.pptx` and run Stages 1 → 2 → 2.5 (`?async_mode=true` returns `202` job) |
 | `GET /api/jobs/{job_id}/events` | SSE progress stream for async ingestion jobs |
 | `GET /api/sessions` · `GET /api/sessions/{id}` | List or fetch owner-scoped sessions (L2 cached) |
+| `PATCH /api/sessions/{id}` · `DELETE /api/sessions/{id}` | Rename or delete a session |
 | `GET /api/sessions/{id}/trace` | Retrieve `pipeline_trace.json` (per-stage latency, token usage, gate results) |
 | `POST /api/sessions/{id}/walkthrough?tone=&language=` | Run Stages 3 & 4 (or cached Stage 4-only persona re-synthesis) |
 | `POST /api/sessions/{id}/ask` | Stage 5 **Circle & Ask** with multi-turn `conversation_history` and quantized-box caching |
@@ -196,7 +231,7 @@ PointNote is deliberately built with the same frontend stack (**React 19 + Vite 
 
 ## Security & Verification
 
-* **BYOK Privacy:** User API keys are never logged, never returned unmasked in JSON responses (`key_hint` shows `abcd...wxyz` only), and stored encrypted via **Fernet** (`BYOK_ENCRYPTION_KEY`) in SQLite `byok_keys`.
+* **BYOK Privacy:** User API keys are never logged, never returned unmasked in JSON responses (`key_hint` shows `abcd...wxyz` only), and stored encrypted via **Fernet** (`BYOK_ENCRYPTION_KEY`) in the `byok_keys` table.
 * **Session & Path Safety:** HMAC-signed `HttpOnly` cookies, strict `owner_user_id` checks on every session/image/job route, regex-validated session IDs and static image filenames, and CI secret scanning (`gitleaks`).
 * **Pre-Completion Checks:**
   ```powershell
@@ -204,8 +239,8 @@ PointNote is deliberately built with the same frontend stack (**React 19 + Vite 
   .\backend\venv\Scripts\python.exe -m pytest backend/tests -q
   .\backend\venv\Scripts\python.exe -m ruff check backend
 
-  # Frontend lint & production build
-  Set-Location frontend; npm run lint; npm run build
+  # Frontend lint, tests & production build
+  Set-Location frontend; npm run lint; npm test; npm run build
   ```
 
 ---

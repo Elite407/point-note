@@ -273,16 +273,16 @@ class QuotaGuard:
 
             if page_count is not None and page_count > rules.max_pages_per_session:
                 raise PlanEntitlementError(
-                    f"Session has {page_count} pages, exceeding your {status.plan} limit of "
-                    f"{rules.max_pages_per_session} pages (switch to Student Pro or BYOK)."
+                    f"These notes have {page_count} pages and your limit is "
+                    f"{rules.max_pages_per_session} pages. Your own Gemini key raises the limit."
                 )
             if tone is not None and tone not in rules.allowed_tones:
                 raise PlanEntitlementError(
-                    f"Tone '{tone}' requires Student Pro or BYOK mode."
+                    "This style needs your own Gemini key. Add one in Settings."
                 )
             if language is not None and language not in rules.allowed_languages:
                 raise PlanEntitlementError(
-                    f"Language '{language}' requires Student Pro or BYOK mode."
+                    "This language needs your own Gemini key. Add one in Settings."
                 )
 
             if status.key_mode == "byok" or estimated_credits <= 0:
@@ -302,8 +302,8 @@ class QuotaGuard:
                 raise QuotaExceededError(
                     window="session",
                     message=(
-                        "Per-session managed credit limit reached — switch to BYOK for unlimited "
-                        "study or start a new session."
+                        "These notes have used all the credits one set of notes can use. "
+                        "Your own Gemini key has no such limit."
                     ),
                     status=status,
                 )
@@ -311,8 +311,8 @@ class QuotaGuard:
                 raise QuotaExceededError(
                     window="daily",
                     message=(
-                        "Daily managed credits used — switch to BYOK for unlimited study or "
-                        "upgrade to Student Pro."
+                        "Not enough of today's credits are left. "
+                        "They come back over the next 24 hours."
                     ),
                     status=status,
                 )
@@ -320,8 +320,7 @@ class QuotaGuard:
                 raise QuotaExceededError(
                     window="weekly",
                     message=(
-                        "Weekly managed credits used — switch to BYOK for unlimited study or "
-                        "upgrade to Student Pro."
+                        "Not enough of this week's credits are left. They come back over 7 days."
                     ),
                     status=status,
                 )

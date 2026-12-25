@@ -12,6 +12,9 @@
   --color-pen-dark: #2438a6;
   --color-marker: #ffe14d;
   --color-redpen: #c8321f;
+  /* The workspace uses indigo classes; point them at the same pen blue. */
+  --color-indigo-600: #2f49d1;
+  --color-indigo-700: #2438a6;
 }
 
 @layer base {

@@ -56,29 +56,29 @@ export default function TopBar({
     activeSession && sessions.some((s) => s.session_id === activeSession.session_id);
 
   return (
-    <header className="h-14 shrink-0 border-b border-slate-200 bg-white px-4 flex items-center justify-between gap-4">
-      <div className="flex items-center gap-3 min-w-0">
+    <header className="h-14 shrink-0 border-b border-slate-200 bg-white px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-4">
+      <div className="flex flex-1 items-center gap-2 sm:gap-3 min-w-0">
         <Logo compact />
 
         <span className="text-slate-300 hidden sm:inline">/</span>
 
         {sessions.length > 0 || activeSession ? (
-          <div className="relative min-w-0 max-w-xs">
+          <div className="relative min-w-0 max-w-xs flex-1">
             <select
-              aria-label="Active study session"
+              aria-label="Open notes"
               value={activeSession?.session_id || ''}
               onChange={(e) => onSelectSession?.(e.target.value)}
               className="appearance-none w-full rounded-lg border border-slate-200 bg-slate-50 pl-3 pr-8 py-1.5 text-sm font-medium text-slate-800 truncate focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
             >
-              {!activeSession && <option value="">Select a study session…</option>}
+              {!activeSession && <option value="">Choose your notes</option>}
               {activeSession && !hasActiveInList && (
                 <option value={activeSession.session_id}>
-                  {activeSession.title} ({activeSession.pages?.length || 0}p)
+                  {activeSession.title}
                 </option>
               )}
               {sessions.map((sess) => (
                 <option key={sess.session_id} value={sess.session_id}>
-                  {sess.title} ({sess.pages?.length || 0}p)
+                  {sess.title}
                 </option>
               ))}
             </select>
@@ -91,17 +91,18 @@ export default function TopBar({
         )}
       </div>
 
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
         <button
           type="button"
           onClick={onOpenSettings}
-          title="View AI Credits and BYOK settings"
+          title="Credits and Gemini key"
+          aria-label="Credits and Gemini key"
           className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${meterStyle}`}
         >
           {isByok ? (
             <>
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-              <span>BYOK Active</span>
+              <span className="hidden sm:inline">Your key</span>
               {activeHint && (
                 <span className="hidden md:inline text-emerald-700/80">({activeHint})</span>
               )}
@@ -109,21 +110,20 @@ export default function TopBar({
           ) : quotaLoading ? (
             <>
               <Gauge className="h-3.5 w-3.5 animate-pulse" />
-              <span>Checking credits…</span>
+              <span className="hidden sm:inline">Checking credits…</span>
             </>
           ) : quota ? (
             <>
               <Gauge className="h-3.5 w-3.5" />
               <span className="hidden md:inline">
-                Sess {formatWindow(quota.session)} · Today {formatWindow(quota.daily)} · Week{' '}
-                {formatWindow(quota.weekly)}
+                {formatWindow(quota.daily)} credits today
               </span>
-              <span className="md:hidden">Today {formatWindow(quota.daily)}</span>
+              <span className="md:hidden">{formatWindow(quota.daily)}</span>
             </>
           ) : (
             <>
               <Gauge className="h-3.5 w-3.5 text-slate-400" />
-              <span>Credits offline</span>
+              <span className="hidden sm:inline">Credits unavailable</span>
             </>
           )}
         </button>
@@ -131,8 +131,8 @@ export default function TopBar({
         <button
           type="button"
           onClick={onOpenSettings}
-          aria-label="Settings and BYOK"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+          aria-label="Settings"
+          className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
         >
           <Settings className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Settings</span>
@@ -158,10 +158,11 @@ export default function TopBar({
         <button
           type="button"
           onClick={onNewNotes}
+          aria-label="New notes"
           className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors shadow-xs cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" />
-          <span>New Notes</span>
+          <span className="hidden sm:inline">New notes</span>
         </button>
       </div>
     </header>

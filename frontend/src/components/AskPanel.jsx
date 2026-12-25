@@ -26,8 +26,8 @@ function isRefSame(a, b) {
 }
 
 /**
- * Day 16 Circle & Ask Panel:
- * - Displays the active circled spot or clicked Stage 2 block with [ymin, xmin, ymax, xmax]
+ * Circle and ask panel:
+ * - Displays the active circled spot or clicked page block with [ymin, xmin, ymax, xmax]
  * - Quick prompt chips ("Explain simply", "Why this step?", "What symbol is this?")
  * - Multi-turn follow-up conversation inside the active circled region
  * - Clickable highlight chips that focus & pulse referenced boxes on NoteCanvas
@@ -61,17 +61,11 @@ export default function AskPanel({
     return (
       <div className="space-y-3">
         <div className="rounded-xl border border-slate-200 bg-amber-50/50 p-4 space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
-            Circle &amp; Ask
-          </p>
           <h2 className="text-sm font-semibold text-slate-900">
-            Targeted High-Res Region Q&amp;A
+            Ask about any spot on the page
           </h2>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Toggle <span className="font-medium">Circle a Spot</span> in the toolbar to drag a
-            glowing box around any symbol, equation, or table cell—or{' '}
-            <span className="font-medium">single-click any detected block</span> directly on the
-            page in normal mode.
+            Draw a box around a symbol, equation or table cell, or just click a part of the page.
           </p>
           {onStartRecircle && (
             <button
@@ -80,7 +74,7 @@ export default function AskPanel({
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-50 cursor-pointer"
             >
               <Crosshair className="h-3.5 w-3.5" />
-              <span>Circle a Spot</span>
+              <span>Circle a spot</span>
             </button>
           )}
         </div>
@@ -112,20 +106,13 @@ export default function AskPanel({
             <Crosshair className="h-3 w-3 shrink-0" />
             <span className="truncate">
               {selectedRegion.block?.block_id
-                ? `${selectedRegion.block.block_id} · ${selectedRegion.block.type}`
-                : 'Custom Circled Spot'}
+                ? selectedRegion.block.type.replaceAll('_', ' ')
+                : 'Your circled spot'}
             </span>
           </span>
           <span className="shrink-0 rounded bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
             Page {selectedRegion.page_number}
           </span>
-        </div>
-
-        <div className="rounded-lg border border-amber-200/80 bg-white px-2.5 py-1 flex items-center justify-between gap-2 text-[10px]">
-          <span className="text-slate-500 font-medium">Box</span>
-          <code className="font-mono font-semibold text-slate-800">
-            [{selectedRegion.box.join(', ')}]
-          </code>
         </div>
 
         {selectedRegion.block?.brief_content && (
@@ -141,7 +128,7 @@ export default function AskPanel({
             className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer"
           >
             <Focus className="h-3 w-3" />
-            <span>Focus</span>
+            <span>Zoom to it</span>
           </button>
           <button
             type="button"
@@ -149,7 +136,7 @@ export default function AskPanel({
             className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 cursor-pointer"
           >
             <Crosshair className="h-3 w-3" />
-            <span>Re-circle</span>
+            <span>Circle again</span>
           </button>
           {activeHighlightRef && onClearHighlight && (
             <button
@@ -158,7 +145,7 @@ export default function AskPanel({
               className="inline-flex items-center gap-1 rounded-md border border-cyan-300 bg-cyan-50 px-2 py-1 text-[11px] font-medium text-cyan-800 hover:bg-cyan-100 cursor-pointer"
             >
               <X className="h-3 w-3" />
-              <span>Unpulse</span>
+              <span>Hide highlight</span>
             </button>
           )}
           <button
@@ -192,8 +179,8 @@ export default function AskPanel({
       <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-0.5">
         {messages.length > 0 && (
           <div className="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
-            <span>
-              {Math.ceil(messages.length / 2)} turn(s) · {selectedTone} / {selectedLanguage}
+            <span className="capitalize">
+              {selectedTone.replace('_', ' ')}, {selectedLanguage}
             </span>
             {onClearThread && (
               <button
@@ -203,7 +190,7 @@ export default function AskPanel({
                 className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 disabled:opacity-40 cursor-pointer"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
-                <span>Reset thread</span>
+                <span>Start over</span>
               </button>
             )}
           </div>
@@ -234,12 +221,12 @@ export default function AskPanel({
                 </div>
               )}
 
-              <MathText text={msg.content} className="text-xs text-slate-700 leading-relaxed" />
+              <MathText text={msg.content} className="text-sm text-slate-700 leading-relaxed" />
 
               {refs.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
                   <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mr-0.5">
-                    Refs
+                    On the page
                   </span>
                   {refs.map((ref, refIdx) => {
                     const isActive = isRefSame(activeHighlightRef, ref);
@@ -280,7 +267,7 @@ export default function AskPanel({
             className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2.5 flex items-center gap-2 text-xs text-indigo-900"
           >
             <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600 shrink-0" />
-            <span>Inspecting +15% hi-res crop &amp; DAG neighbors…</span>
+            <span>Looking closely at that spot…</span>
           </div>
         )}
 
@@ -293,8 +280,7 @@ export default function AskPanel({
 
         {messages.length === 0 && !loading && !errorInfo && (
           <p className="text-[11px] text-slate-400 px-1 leading-relaxed">
-            Tap a quick chip above or ask a follow-up question. Stage 5 sends a +15% high-res crop
-            plus connected DAG blocks, and keeps multi-turn context inside this circled spot.
+            Pick a question above or type your own. You can keep asking about the same spot.
           </p>
         )}
 

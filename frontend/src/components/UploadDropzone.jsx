@@ -10,15 +10,17 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import ActionErrorBanner from './ActionErrorBanner.jsx';
+import { Link } from 'react-router-dom';
+import { useSite } from '../context/siteContext.js';
 import { getSession, subscribeToJobEvents, uploadSession } from '../api/client.js';
 
-const ACCEPTED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.ppt', '.pptx'];
-const ACCEPT_ATTR = ACCEPTED_EXTENSIONS.join(',');
+const BASE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.pdf'];
+const SLIDE_EXTENSIONS = ['.ppt', '.pptx'];
 
 const STAGE_STEPS = [
-  { id: 'stage1', label: 'Normalizing & checking sharpness' },
-  { id: 'stage2', label: 'Segmenting page blocks & ink coverage' },
-  { id: 'stage2_5', label: 'Reading math, matrices & tables' },
+  { id: 'stage1', label: 'Preparing your pages' },
+  { id: 'stage2', label: 'Finding everything on the page' },
+  { id: 'stage2_5', label: 'Reading maths and tables' },
 ];
 
 function getExt(filename) {
@@ -46,9 +48,16 @@ function FileTypeIcon({ filename }) {
 export default function UploadDropzone({
   maxPagesPerSession = 5,
   asyncJobsSupported = true,
+  hasKey = false,
   onSessionReady,
   onOpenSettings,
 }) {
+  const { config } = useSite();
+  // Until the config loads, let the server decide about slides.
+  const slidesOk = !config.loaded || config.slides_supported;
+  const accepted = slidesOk ? [...BASE_EXTENSIONS, ...SLIDE_EXTENSIONS] : BASE_EXTENSIONS;
+  const formatNames = slidesOk ? 'JPG, PNG, WEBP, PDF or PowerPoint' : 'JPG, PNG, WEBP or PDF';
+  const needsKey = config.loaded && !config.platform_ai_available && !hasKey;
   const inputId = useId();
   const titleId = useId();
 
@@ -65,6 +74,9 @@ export default function UploadDropzone({
   const [statusMessage, setStatusMessage] = useState('');
   const [errorInfo, setErrorInfo] = useState(null);
   const [blurWarningSession, setBlurWarningSession] = useState(null);
+
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  const tooBig = config.loaded && totalBytes > config.max_upload_bytes;
 
   const abortRef = useRef(null);
   const unsubscribeRef = useRef(null);
@@ -83,7 +95,7 @@ export default function UploadDropzone({
     const valid = [];
     const rejected = [];
     for (const file of incoming) {
-      if (ACCEPTED_EXTENSIONS.includes(getExt(file.name))) {
+      if (accepted.includes(getExt(file.name))) {
         valid.push(file);
       } else {
         rejected.push(file.name);
@@ -92,7 +104,11 @@ export default function UploadDropzone({
 
     if (rejected.length > 0) {
       setErrorInfo({
-        message: `Unsupported file(s): ${rejected.join(', ')}. Supported: JPG, PNG, WEBP, PDF, PPT, PPTX.`,
+        message: `Can’t open ${rejected.join(', ')}. Use ${formatNames}.${
+          !slidesOk && rejected.some((name) => SLIDE_EXTENSIONS.includes(getExt(name)))
+            ? ' Export your slides as a PDF first.'
+            : ''
+        }`,
         status: 400,
       });
     } else {
@@ -132,7 +148,7 @@ export default function UploadDropzone({
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (!files.length || uploading) return;
+    if (!files.length || uploading || tooBig) return;
 
     abortRef.current?.abort();
     unsubscribeRef.current?.();
@@ -143,7 +159,7 @@ export default function UploadDropzone({
     setErrorInfo(null);
     setBlurWarningSession(null);
     setStageState({ stage1: 'active', stage2: 'pending', stage2_5: 'pending' });
-    setStatusMessage('Uploading notes and running Stage 1 normalization…');
+    setStatusMessage('Uploading your notes…');
 
     try {
       const finalizeSession = (fullSession) => {
@@ -159,7 +175,7 @@ export default function UploadDropzone({
       if (!asyncJobsSupported) {
         setStageState({ stage1: 'active', stage2: 'active', stage2_5: 'pending' });
         setStatusMessage(
-          'Uploading & running Stages 1–2.5 (normalization, block segmentation, hi-res reads)…',
+          'Reading your notes. This can take a minute or two.',
         );
         const fullSession = await uploadSession(files, title, {
           asyncMode: false,
@@ -171,21 +187,21 @@ export default function UploadDropzone({
         return;
       }
 
-      const accepted = await uploadSession(files, title, {
+      const job = await uploadSession(files, title, {
         asyncMode: true,
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
 
       const finishSession = async () => {
-        const fullSession = await getSession(accepted.session_id, {
+        const fullSession = await getSession(job.session_id, {
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
         finalizeSession(fullSession);
       };
 
-      unsubscribeRef.current = subscribeToJobEvents(accepted.job_id, {
+      unsubscribeRef.current = subscribeToJobEvents(job.job_id, {
         onEvent: (evt) => {
           if (controller.signal.aborted) return;
           if (evt.message) {
@@ -223,7 +239,7 @@ export default function UploadDropzone({
           if (!controller.signal.aborted) {
             setUploading(false);
             setErrorInfo({
-              message: 'Lost live progress stream while processing. Please retry.',
+              message: 'The connection dropped while reading your notes. Please try again.',
             });
           }
         },
@@ -253,11 +269,10 @@ export default function UploadDropzone({
           </div>
           <div className="space-y-1">
             <h2 className="text-sm font-semibold text-slate-900">
-              Gate 1 Blur Warning ({pageLabels})
+              {pageLabels} looks blurry
             </h2>
             <p className="text-xs text-slate-600 leading-relaxed">
-              This photo looks blurry around the edges, which can cause tiny math symbols or minus
-              signs to be misread. You can retake a clearer photo or inspect it anyway.
+              Small symbols and minus signs may be misread. A sharper photo usually fixes this.
             </p>
           </div>
         </div>
@@ -277,14 +292,14 @@ export default function UploadDropzone({
             onClick={handleResetForRetake}
             className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
-            Upload Clearer Photo
+            Use another photo
           </button>
           <button
             type="button"
             onClick={() => onSessionReady?.(blurWarningSession)}
             className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
           >
-            Continue Anyway
+            Continue anyway
           </button>
         </div>
       </div>
@@ -297,16 +312,37 @@ export default function UploadDropzone({
       className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4"
     >
       <div className="space-y-1">
-        <h1 className="text-base font-semibold text-slate-900">Upload Study Notes</h1>
+        <h1 className="text-base font-semibold text-slate-900">Add your notes</h1>
         <p className="text-xs text-slate-500">
-          Drop handwritten photos, lecture PDFs, or PPT/PPTX slides (up to {maxPagesPerSession}{' '}
-          pages on your current plan).
+          Photos of handwritten notes, lecture PDFs{slidesOk ? ' or slides' : ''}, up to{' '}
+          {maxPagesPerSession} pages.
         </p>
       </div>
 
+      {needsKey && (
+        <div
+          role="status"
+          className="rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm leading-relaxed text-amber-950"
+        >
+          Included credits are off right now, so reading notes needs your own Gemini key.{' '}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="font-semibold underline cursor-pointer"
+          >
+            Add your key
+          </button>{' '}
+          or{' '}
+          <Link to="/demo" className="font-semibold underline">
+            try the sample
+          </Link>
+          .
+        </div>
+      )}
+
       <div>
         <label htmlFor={titleId} className="block text-xs font-medium text-slate-700 mb-1">
-          Session Title (optional)
+          Title (optional)
         </label>
         <input
           id={titleId}
@@ -315,7 +351,7 @@ export default function UploadDropzone({
           disabled={uploading}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="e.g. Dual Simplex Method — Lecture 4"
+          placeholder="e.g. Dual simplex, lecture 4"
           className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 disabled:bg-slate-50"
         />
       </div>
@@ -344,7 +380,7 @@ export default function UploadDropzone({
           id={inputId}
           type="file"
           multiple
-          accept={ACCEPT_ATTR}
+          accept={accepted.join(',')}
           disabled={uploading}
           onChange={(e) => {
             addFiles(e.target.files);
@@ -366,7 +402,7 @@ export default function UploadDropzone({
               Drag &amp; drop files here, or{' '}
               <span className="text-indigo-600 underline underline-offset-2">browse</span>
             </p>
-            <p className="text-[11px] text-slate-500">JPG, PNG, WEBP, PDF, PPT, PPTX</p>
+            <p className="text-[11px] text-slate-500">{formatNames}</p>
           </div>
         </label>
       </div>
@@ -404,9 +440,10 @@ export default function UploadDropzone({
         >
           <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
           <span>
-            You selected <strong>{files.length} files</strong>, exceeding your current limit of{' '}
-            <strong>{maxPagesPerSession} pages</strong> per session. Remove extra files
-            {maxPagesPerSession < 20 ? ' or switch to BYOK (up to 20 pages).' : '.'}
+            That’s {files.length} files, and the limit is {maxPagesPerSession} pages. Remove some
+            {maxPagesPerSession < config.byok_max_pages
+              ? `, or add your own Gemini key for up to ${config.byok_max_pages}.`
+              : '.'}
           </span>
         </div>
       )}
@@ -416,10 +453,16 @@ export default function UploadDropzone({
           (f) => ['.pdf', '.ppt', '.pptx'].includes(getExt(f.name)) && f.size > 2 * 1024 * 1024,
         ) && (
           <p className="text-[11px] text-amber-800 bg-amber-50/70 border border-amber-200 rounded-lg px-2.5 py-1.5">
-            Large PDF/slide deck detected — sessions are capped at{' '}
-            <strong>{maxPagesPerSession} pages</strong> and validated before indexing begins.
+            Large file. Only documents of up to {maxPagesPerSession} pages can be read.
           </p>
         )}
+
+      {tooBig && (
+        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+          These files are {formatBytes(totalBytes)} together, and the limit here is{' '}
+          {formatBytes(config.max_upload_bytes)}. Remove some, or use smaller photos.
+        </p>
+      )}
 
       {uploading && (
         <div
@@ -467,18 +510,18 @@ export default function UploadDropzone({
       <div className="flex items-center justify-end gap-2 pt-1">
         <button
           type="submit"
-          disabled={!files.length || uploading}
+          disabled={!files.length || uploading || tooBig}
           className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
         >
           {uploading ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Analyzing Notes…</span>
+              <span>Reading…</span>
             </>
           ) : (
             <>
               <UploadCloud className="h-3.5 w-3.5" />
-              <span>Upload &amp; Analyze Notes</span>
+              <span>Read my notes</span>
             </>
           )}
         </button>

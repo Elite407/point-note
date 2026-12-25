@@ -559,7 +559,7 @@ const NoteCanvas = forwardRef(function NoteCanvas(
             <div className="max-w-full rounded-full border border-amber-300 bg-amber-50/95 px-3.5 py-1 text-xs text-amber-900 shadow-xs flex items-center gap-2">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
               <span className="truncate">
-                Stage 1 low sharpness ({page.sharpness_score}). Retake recommended for dense math.
+                This page looks blurry, so small symbols may be misread.
               </span>
             </div>
           )}
@@ -567,7 +567,7 @@ const NoteCanvas = forwardRef(function NoteCanvas(
             <div className="max-w-full rounded-full border border-amber-300 bg-slate-900/90 px-3.5 py-1 text-xs font-medium text-amber-100 shadow-sm flex items-center gap-2">
               <Crosshair className="h-3.5 w-3.5 shrink-0 text-amber-400" />
               <span className="truncate">
-                Circle Mode · Drag around any region or click a block · Esc to cancel
+                Drag around a spot, or click a part of the page
               </span>
             </div>
           )}

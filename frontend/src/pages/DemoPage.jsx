@@ -103,7 +103,7 @@ export default function DemoPage() {
       <h1 className="sr-only">Sample walkthrough: the dual simplex method</h1>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <div className="flex h-[52dvh] shrink-0 flex-col bg-sheet lg:h-auto lg:min-w-0 lg:flex-1 lg:shrink">
+        <div className="flex h-[46dvh] shrink-0 flex-col bg-sheet lg:h-auto lg:min-w-0 lg:flex-1 lg:shrink">
           <div className="min-h-0 flex-1 overflow-hidden">
             <NoteCanvas
               ref={canvasRef}
