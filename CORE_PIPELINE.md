@@ -236,9 +236,9 @@ Raw LLM tokens are confusing to students, so convert actual Gemini `usage_metada
 ### 3. Plan Tiers Matrix
 | Feature / Limit | Free (Managed) | Student Pro (Paid) | BYOK Mode (Any User) |
 | :--- | :--- | :--- | :--- |
-| **Daily Credits** | `15 Credits / day` | `120 Credits / day` | Unlimited (own API key) |
-| **Weekly Credits** | `60 Credits / week` | `600 Credits / week` | Unlimited (own API key) |
-| **Per-Session Credit Cap** | `18 Credits / session` | `60 Credits / session` | Unlimited |
+| **Daily Credits** | `100 Credits / day` | `120 Credits / day` | Unlimited (own API key) |
+| **Weekly Credits** | `400 Credits / week` | `600 Credits / week` | Unlimited (own API key) |
+| **Per-Session Credit Cap** | `100 Credits / session` | `60 Credits / session` | Unlimited |
 | **Max Pages / Session** | `5 pages` | `20 pages` | `20 pages` (server RAM cap) |
 | **Tones** | `Friend` | `Friend`, `Prof`, `Exam Cram` | All Tones |
 | **Languages** | `English` (or 1 free trial) | `English`, `Hinglish` | All Languages |

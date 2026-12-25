@@ -88,8 +88,9 @@ export default function PlansPage() {
         <div className="site-prose mt-14 max-w-2xl">
           <h2>What is a credit?</h2>
           <p>
-            Credits measure how much AI work a request takes. Reading a page costs about 2, a new
-            walkthrough about 3, and a question about 1. Longer answers can cost more. Opening
+            Credits measure how much AI work a request takes. Reading a page costs about 10, a
+            new walkthrough about 10 per page, and a question about 4. Busy pages and longer
+            answers can cost more. Opening
             something you already made costs nothing.
           </p>
           <h2>How do I get a Gemini key?</h2>

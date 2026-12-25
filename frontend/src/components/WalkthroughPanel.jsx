@@ -442,7 +442,7 @@ export default function WalkthroughPanel({
                   </span>
                 </button>
                 <p className="text-center text-[10px] text-slate-400">
-                  Uses up to 3 credits, or none with your own key
+                  Uses about 10 credits per page, or none with your own key
                 </p>
               </div>
             )}

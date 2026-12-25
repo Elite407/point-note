@@ -9,7 +9,7 @@ export const CONFIG = {
   platform_ai_available: true,
   slides_supported: false,
   max_upload_bytes: 4_500_000,
-  free_plan: { daily_credits: 15, weekly_credits: 60, session_credits: 18, max_pages: 5 },
+  free_plan: { daily_credits: 100, weekly_credits: 400, session_credits: 100, max_pages: 5 },
   byok_max_pages: 20,
 };
 export const GUEST = { user_id: 'u_guest', is_guest: true, email: null };
