@@ -9,8 +9,10 @@ from app.config import Settings
 from app.db import get_connection, record_usage
 from app.main import create_app
 from app.models.schemas import SessionInfo
+from app.services import accounts
 from app.services.accounts import hash_password, verify_password
 from app.services.auth_tokens import read_token, sign_account_token, sign_guest_token
+from app.services.session_library import create_session_library
 from app.services.session_store import load_session, save_session
 
 SECRET = "test-hmac-secret-key-for-sessions"
@@ -18,10 +20,14 @@ EMAIL = "student@example.com"
 PASSWORD = "correct horse battery"
 
 
-@pytest.fixture
-def settings(tmp_path: Path) -> Settings:
+@pytest.fixture(params=["sqlite", "postgres"])
+def settings(tmp_path: Path, request, monkeypatch) -> Settings:
+    # Full-cost hashing is covered by test_password_hash_roundtrip; the cost is stored per hash.
+    monkeypatch.setattr(accounts, "_SCRYPT_N", 2**10)
+    url = request.getfixturevalue("postgres_url") if request.param == "postgres" else ""
     return Settings(
         _env_file=None,
+        database_url=url,
         byok_encryption_key=Fernet.generate_key().decode("utf-8"),
         auth_secret=SECRET,
         google_client_id="client-id.apps.googleusercontent.com",
@@ -72,6 +78,7 @@ def _add_note(settings: Settings, session_id: str, owner: str) -> None:
             created_at="2026-12-25T00:00:00+00:00",
         ),
     )
+    create_session_library(settings).push(session_id, include_pages=True)
 
 
 def _titles(client: TestClient) -> list[str]:
@@ -130,7 +137,7 @@ def test_login_moves_guest_notes_and_usage_then_logs_out(app, settings: Settings
     _add_note(settings, "note2", guest_id)
     # Reading it first puts the guest-owned copy in the L2 cache.
     assert client.get("/api/sessions/note2").status_code == 200
-    with get_connection(settings.db_path) as conn:
+    with get_connection(settings.db_target) as conn:
         record_usage(
             conn,
             user_id=guest_id,
@@ -216,7 +223,7 @@ def test_delete_account_removes_everything(app, settings: Settings) -> None:
     assert client.post(url, json=body).status_code == 200
 
     assert not (settings.sessions_dir / "note3").exists()
-    with get_connection(settings.db_path) as conn:
+    with get_connection(settings.db_target) as conn:
         for table, column in (("users", "id"), ("accounts", "user_id")):
             query = f"SELECT COUNT(*) AS n FROM {table} WHERE {column} = ?"
             assert conn.execute(query, (user_id,)).fetchone()["n"] == 0
@@ -245,9 +252,9 @@ def test_login_is_rate_limited(settings: Settings) -> None:
     assert [_login(client).status_code for _ in range(3)] == [401, 401, 429]
 
 
-def test_accounts_stay_off_without_permanent_storage(app, monkeypatch) -> None:
+def test_accounts_stay_off_without_permanent_storage(settings: Settings, monkeypatch) -> None:
     monkeypatch.setenv("VERCEL", "1")
-    client, _ = _guest(app)
+    client, _ = _guest(create_app(settings.model_copy(update={"database_url": ""})))
     assert client.get("/api/config").json()["accounts_available"] is False
     assert _signup(client).status_code == 503
     assert client.get("/api/auth/me").json()["is_guest"] is True

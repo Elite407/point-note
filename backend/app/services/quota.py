@@ -84,7 +84,7 @@ class QuotaGuard:
         byok_cache_ttl_seconds: int = 600,
     ) -> None:
         self.settings = settings
-        self.db_path = db_path or settings.db_path
+        self.db_path = db_path or settings.db_target
         self._byok_validator = byok_validator
         self._byok_cache_ttl = byok_cache_ttl_seconds
         self._validated_byok_keys: OrderedDict[str, float] = OrderedDict()

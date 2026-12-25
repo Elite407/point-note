@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     sessions_dir: Path = BACKEND_DIR / "data" / "sessions"
     db_path: Path = BACKEND_DIR / "data" / "app.db"
 
+    # PostgreSQL URL for hosts without a permanent disk. Empty keeps SQLite and local files.
+    database_url: str = ""
+
     # Stage 1 & 2 pipeline thresholds & upload safety caps
     blur_threshold: float = 80.0
     min_ink_coverage: float = 0.85
@@ -91,7 +94,13 @@ class Settings(BaseSettings):
     @property
     def accounts_available(self) -> bool:
         """Accounts need storage that outlives the process; Vercel's /tmp does not."""
-        return self.accounts_enabled and not os.environ.get("VERCEL")
+        has_permanent_storage = bool(self.database_url) or not os.environ.get("VERCEL")
+        return self.accounts_enabled and has_permanent_storage
+
+    @property
+    def db_target(self) -> Path | str:
+        """PostgreSQL URL when configured, otherwise the SQLite file."""
+        return self.database_url or self.db_path
 
     def ensure_directories(self) -> None:
         """Create required runtime directories if they do not exist."""

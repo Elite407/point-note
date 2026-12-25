@@ -94,7 +94,7 @@ def build_account_router(deps: AccountRouteDeps) -> APIRouter:
             raise HTTPException(status_code=503, detail=_ACCOUNTS_OFF_DETAIL)
 
     def _load_account(user_id: str) -> Account | None:
-        with get_connection(cfg.db_path) as conn:
+        with get_connection(cfg.db_target) as conn:
             return get_account(conn, user_id)
 
     async def _adopt_guest(guest_id: str | None, account: Account) -> None:
@@ -104,7 +104,7 @@ def build_account_router(deps: AccountRouteDeps) -> APIRouter:
         await deps.reassign_sessions(guest_id, account.user_id)
 
         def _merge() -> None:
-            with get_connection(cfg.db_path) as conn:
+            with get_connection(cfg.db_target) as conn:
                 merge_guest_rows(conn, guest_id=guest_id, account_id=account.user_id)
 
         await asyncio.to_thread(_merge)
@@ -128,7 +128,7 @@ def build_account_router(deps: AccountRouteDeps) -> APIRouter:
         def _create() -> Account:
             email = normalize_email(payload.email)
             password_hash = hash_password(payload.password)
-            with get_connection(cfg.db_path) as conn:
+            with get_connection(cfg.db_target) as conn:
                 return create_account(
                     conn,
                     user_id=guest_id or new_user_id(),
@@ -152,7 +152,7 @@ def build_account_router(deps: AccountRouteDeps) -> APIRouter:
         await deps.enforce_rate_limit(request, f"login:{email_tag}")
 
         def _check() -> Account | None:
-            with get_connection(cfg.db_path) as conn:
+            with get_connection(cfg.db_target) as conn:
                 account = get_account_by_email(conn, email)
             matches = verify_password(payload.password, account.password_hash if account else None)
             return account if matches else None
@@ -186,7 +186,7 @@ def build_account_router(deps: AccountRouteDeps) -> APIRouter:
         guest_id = await asyncio.to_thread(deps.current_guest_id, request)
 
         def _sign_in() -> tuple[Account, bool]:
-            with get_connection(cfg.db_path) as conn:
+            with get_connection(cfg.db_target) as conn:
                 return sign_in_with_google(
                     conn, claims=claims, new_user_id=guest_id or new_user_id()
                 )
@@ -224,7 +224,7 @@ def build_account_router(deps: AccountRouteDeps) -> APIRouter:
             ):
                 raise AccountError("Your current password is incorrect.", status_code=403)
             new_hash = hash_password(payload.new_password)
-            with get_connection(cfg.db_path) as conn:
+            with get_connection(cfg.db_target) as conn:
                 return set_password(conn, user_id, new_hash)
 
         try:
@@ -256,7 +256,7 @@ def build_account_router(deps: AccountRouteDeps) -> APIRouter:
                 raise AccountError("Your password is incorrect.", status_code=403)
 
         def _delete() -> None:
-            with get_connection(cfg.db_path) as conn:
+            with get_connection(cfg.db_target) as conn:
                 delete_user(conn, user_id)
 
         try:
