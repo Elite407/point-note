@@ -2,7 +2,6 @@ import contextvars
 import hashlib
 import math
 import random
-import sqlite3
 import threading
 import time
 from collections import OrderedDict
@@ -145,7 +144,7 @@ def decrypt_byok_key(encrypted_token: str, encryption_key: str) -> str:
 
 
 def save_user_byok_key(
-    conn: sqlite3.Connection,
+    conn: Any,
     *,
     user_id: str,
     raw_key: str,
@@ -170,13 +169,13 @@ def save_user_byok_key(
     return hint
 
 
-def get_saved_byok_hint(conn: sqlite3.Connection, user_id: str) -> str | None:
+def get_saved_byok_hint(conn: Any, user_id: str) -> str | None:
     """Return the masked key hint for a user if a BYOK key is saved."""
     row = conn.execute("SELECT key_hint FROM byok_keys WHERE user_id = ?", (user_id,)).fetchone()
     return str(row["key_hint"]) if row is not None else None
 
 
-def delete_user_byok_key(conn: sqlite3.Connection, user_id: str) -> None:
+def delete_user_byok_key(conn: Any, user_id: str) -> None:
     """Remove any saved BYOK key for a user."""
     conn.execute("DELETE FROM byok_keys WHERE user_id = ?", (user_id,))
 
@@ -209,7 +208,7 @@ class LLMGateway:
         sleep_fn: Callable[[float], None] | None = None,
     ) -> None:
         self.settings = settings
-        self.db_path = db_path or settings.db_path
+        self.db_path = db_path or settings.db_target
         self._client_factory = client_factory or (lambda api_key: genai.Client(api_key=api_key))
         self._sleep = sleep_fn or time.sleep
         self._cb_lock = threading.Lock()

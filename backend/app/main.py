@@ -102,16 +102,14 @@ from app.services.rate_limiter import (
     create_rate_limiter,
 )
 from app.services.segmenter import segment_session
+from app.services.session_library import create_session_library
 from app.services.session_store import (
     append_trace_events,
-    delete_session,
-    list_sessions,
     load_session,
     load_trace,
     sanitize_session_for_client,
     save_session,
     session_dir_for,
-    update_session,
 )
 from app.services.synthesizer import (
     answer_circle_question,
@@ -205,11 +203,11 @@ def create_app(
     resolved_gateway = gateway or LLMGateway(cfg)
     resolved_quota = quota_guard or QuotaGuard(
         cfg,
-        db_path=cfg.db_path,
         byok_validator=resolved_gateway.validate_api_key,
     )
     resolved_cache = cache_backend or create_cache_backend(cfg)
     resolved_limiter = rate_limiter or create_rate_limiter(cfg)
+    library = create_session_library(cfg)
     job_manager = JobManager(ttl_seconds=cfg.job_ttl_seconds)
     soffice_semaphore = asyncio.Semaphore(max(1, cfg.max_soffice_concurrent))
     llm_semaphore = asyncio.Semaphore(max(1, cfg.max_llm_concurrent))
@@ -217,7 +215,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI):
         cfg.ensure_directories()
-        init_db(cfg.db_path)
+        init_db(cfg.db_target)
         yield
         tasks = list(app_instance.state.background_tasks)
         for task in tasks:
@@ -258,7 +256,7 @@ def create_app(
     )
 
     def _load_account(user_id: str) -> Account | None:
-        with get_connection(cfg.db_path) as conn:
+        with get_connection(cfg.db_target) as conn:
             return get_account(conn, user_id)
 
     def _identify(token: str | None) -> tuple[TokenIdentity, Account | None] | None:
@@ -380,6 +378,8 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+        if await asyncio.to_thread(library.pull, session_id):
+            await resolved_cache.delete(session_cache_key(session_id))
         cached = await application.state.cache.get_json(session_cache_key(session_id))
         if cached is not None:
             session = SessionInfo.model_validate(cached)
@@ -551,6 +551,7 @@ def create_app(
                 await asyncio.to_thread(
                     append_trace_events, cfg.sessions_dir, session.session_id, trace_events
                 )
+                await asyncio.to_thread(library.push, session.session_id, include_pages=True)
                 await job_manager.emit(
                     job_id,
                     event_type="completed",
@@ -670,7 +671,7 @@ def create_app(
             except Exception:
                 await resolved_cache.delete(session_cache_key(session_id))
                 def _void_charges() -> None:
-                    with get_connection(cfg.db_path) as conn:
+                    with get_connection(cfg.db_target) as conn:
                         void_request_charges(conn, job_id)
                 await asyncio.to_thread(_void_charges)
                 shutil.rmtree(session_dir_for(cfg.sessions_dir, session_id), ignore_errors=True)
@@ -687,6 +688,7 @@ def create_app(
             await asyncio.to_thread(
                 append_trace_events, cfg.sessions_dir, session_id, trace_events
             )
+            await asyncio.to_thread(library.push, session_id, include_pages=True)
             await job_manager.emit(
                 job_id,
                 event_type="completed",
@@ -718,17 +720,17 @@ def create_app(
             _raise_rate_limit(decision)
 
     async def _owned_session_ids(user_id: str) -> list[str]:
-        owned = await asyncio.to_thread(list_sessions, cfg.sessions_dir, owner_user_id=user_id)
+        owned = await asyncio.to_thread(library.list, user_id)
         return [s.session_id for s in owned]
 
     async def _reassign_sessions(from_user: str, to_user: str) -> None:
         for sid in await _owned_session_ids(from_user):
-            await asyncio.to_thread(update_session, cfg.sessions_dir, sid, owner_user_id=to_user)
+            await asyncio.to_thread(library.update, sid, owner_user_id=to_user)
             await resolved_cache.delete(session_cache_key(sid))
 
     async def _delete_user_sessions(user_id: str) -> None:
         for sid in await _owned_session_ids(user_id):
-            await asyncio.to_thread(delete_session, cfg.sessions_dir, sid)
+            await asyncio.to_thread(library.delete, sid)
             await resolved_cache.delete(session_cache_key(sid))
 
     application.include_router(
@@ -1010,10 +1012,7 @@ def create_app(
     @application.get("/api/sessions", response_model=list[SessionInfo])
     def get_sessions(user_id: Annotated[str, Depends(_get_user_id)]) -> list[SessionInfo]:
         """List saved study sessions owned by the current caller."""
-        return [
-            sanitize_session_for_client(s)
-            for s in list_sessions(cfg.sessions_dir, owner_user_id=user_id)
-        ]
+        return [sanitize_session_for_client(s) for s in library.list(user_id)]
 
     @application.get("/api/sessions/{session_id}", response_model=SessionInfo)
     async def get_session(
@@ -1036,9 +1035,7 @@ def create_app(
             raise HTTPException(status_code=400, detail="Enter a title.")
         await _load_session_cached(session_id, user_id=user_id)
         try:
-            updated = await asyncio.to_thread(
-                update_session, cfg.sessions_dir, session_id, title=title
-            )
+            updated = await asyncio.to_thread(library.update, session_id, title=title)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         await resolved_cache.delete(session_cache_key(session_id))
@@ -1051,7 +1048,7 @@ def create_app(
     ) -> dict[str, str]:
         """Permanently delete a session's pages, walkthroughs and trace."""
         await _load_session_cached(session_id, user_id=user_id)
-        await asyncio.to_thread(delete_session, cfg.sessions_dir, session_id)
+        await asyncio.to_thread(library.delete, session_id)
         await resolved_cache.delete(session_cache_key(session_id))
         return {"status": "deleted"}
 
@@ -1251,6 +1248,7 @@ def create_app(
                 await asyncio.to_thread(
                     append_trace_events, cfg.sessions_dir, session_id, trace_events
                 )
+                await asyncio.to_thread(library.push, session_id)
                 return variant
         except SingleflightInProgressError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -1396,6 +1394,7 @@ def create_app(
                 finally:
                     await resolved_quota.release(reservation)
 
+                await asyncio.to_thread(library.push, session_id)
                 await resolved_cache.set_json(
                     c_key,
                     ask_res.model_dump(mode="json"),
@@ -1479,7 +1478,7 @@ def create_app(
         saved = False
         if payload.save:
             def _persist_key() -> str:
-                with get_connection(cfg.db_path) as conn:
+                with get_connection(cfg.db_target) as conn:
                     return save_user_byok_key(
                         conn,
                         user_id=user_id,
@@ -1508,7 +1507,7 @@ def create_app(
     async def remove_byok(user_id: Annotated[str, Depends(_get_user_id)]) -> dict[str, str]:
         """Remove a user's saved encrypted BYOK key."""
         def _delete_key() -> None:
-            with get_connection(cfg.db_path) as conn:
+            with get_connection(cfg.db_target) as conn:
                 delete_user_byok_key(conn, user_id)
 
         await asyncio.to_thread(_delete_key)

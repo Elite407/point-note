@@ -5,7 +5,6 @@ import hashlib
 import hmac
 import re
 import secrets
-import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -94,24 +93,24 @@ def _to_account(row: Any) -> Account | None:
     )
 
 
-def get_account(conn: sqlite3.Connection, user_id: str) -> Account | None:
+def get_account(conn: Any, user_id: str) -> Account | None:
     return _to_account(
         conn.execute("SELECT * FROM accounts WHERE user_id = ?", (user_id,)).fetchone()
     )
 
 
-def get_account_by_email(conn: sqlite3.Connection, email: str) -> Account | None:
+def get_account_by_email(conn: Any, email: str) -> Account | None:
     return _to_account(conn.execute("SELECT * FROM accounts WHERE email = ?", (email,)).fetchone())
 
 
-def get_account_by_google_sub(conn: sqlite3.Connection, google_sub: str) -> Account | None:
+def get_account_by_google_sub(conn: Any, google_sub: str) -> Account | None:
     return _to_account(
         conn.execute("SELECT * FROM accounts WHERE google_sub = ?", (google_sub,)).fetchone()
     )
 
 
 def create_account(
-    conn: sqlite3.Connection,
+    conn: Any,
     *,
     user_id: str,
     email: str,
@@ -146,7 +145,7 @@ def create_account(
     return account
 
 
-def set_password(conn: sqlite3.Connection, user_id: str, password_hash: str) -> Account:
+def set_password(conn: Any, user_id: str, password_hash: str) -> Account:
     """Replace the password and revoke every token issued before now."""
     conn.execute(
         "UPDATE accounts SET password_hash = ?, token_version = token_version + 1 "
@@ -160,7 +159,7 @@ def set_password(conn: sqlite3.Connection, user_id: str, password_hash: str) -> 
 
 
 def sign_in_with_google(
-    conn: sqlite3.Connection, *, claims: dict[str, Any], new_user_id: str
+    conn: Any, *, claims: dict[str, Any], new_user_id: str
 ) -> tuple[Account, bool]:
     """Find, link, or create the account for verified Google claims.
 
@@ -201,7 +200,7 @@ def sign_in_with_google(
     return linked, account.password_hash is not None
 
 
-def merge_guest_rows(conn: sqlite3.Connection, *, guest_id: str, account_id: str) -> None:
+def merge_guest_rows(conn: Any, *, guest_id: str, account_id: str) -> None:
     """Move a guest's usage and saved key into an account, then remove the guest."""
     ensure_user(conn, account_id)
     conn.execute(
@@ -217,6 +216,6 @@ def merge_guest_rows(conn: sqlite3.Connection, *, guest_id: str, account_id: str
     conn.execute("DELETE FROM users WHERE id = ?", (guest_id,))
 
 
-def delete_user(conn: sqlite3.Connection, user_id: str) -> None:
+def delete_user(conn: Any, user_id: str) -> None:
     """Delete a user; accounts, keys and usage rows cascade."""
     conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
