@@ -1,5 +1,6 @@
 import contextvars
 import hashlib
+import logging
 import math
 import random
 import threading
@@ -15,12 +16,15 @@ from typing import Any
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel
 
 from app.config import Settings
 from app.db import ensure_user, get_connection, init_db, record_usage
 from app.models.schemas import KeyMode, TokenUsage
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,24 @@ class _BreakerState:
     consecutive_failures: int = 0
     open_until: float = 0.0
     half_open_in_flight: bool = False
+
+
+def _uses_thinking_levels(model: str) -> bool:
+    """Gemini 3 and later take a thinking level and no longer accept sampling settings."""
+    return not model.removeprefix("models/").startswith(("gemini-1", "gemini-2"))
+
+
+def _thinking_level(budget: int) -> types.ThinkingLevel:
+    """Map a token budget from settings onto the closest thinking level."""
+    if budget <= 512:
+        return types.ThinkingLevel.LOW
+    if budget <= 4096:
+        return types.ThinkingLevel.MEDIUM
+    return types.ThinkingLevel.HIGH
+
+
+def _is_missing_model_error(exc: Exception) -> bool:
+    return isinstance(exc, genai_errors.ClientError) and exc.code == 404
 
 
 def _is_transient_error(exc: Exception) -> bool:
@@ -313,7 +335,7 @@ class LLMGateway:
             client.models.generate_content(
                 model=target_model,
                 contents="OK",
-                config=types.GenerateContentConfig(max_output_tokens=4, temperature=0.0),
+                config=types.GenerateContentConfig(max_output_tokens=4),
             )
             return True
         except Exception:
@@ -396,7 +418,8 @@ class LLMGateway:
         target_model = model or self.settings.gemini_model
         client = self._get_client(api_key)
 
-        config_kwargs: dict[str, Any] = {"temperature": temperature}
+        uses_levels = _uses_thinking_levels(target_model)
+        config_kwargs: dict[str, Any] = {} if uses_levels else {"temperature": temperature}
         if system_instruction:
             config_kwargs["system_instruction"] = system_instruction
         if response_schema is not None:
@@ -411,8 +434,10 @@ class LLMGateway:
             if resolved_res is not None:
                 config_kwargs["media_resolution"] = resolved_res
         if thinking_budget is not None and thinking_budget > 0 and hasattr(types, "ThinkingConfig"):
-            config_kwargs["thinking_config"] = types.ThinkingConfig(
-                thinking_budget=thinking_budget
+            config_kwargs["thinking_config"] = (
+                types.ThinkingConfig(thinking_level=_thinking_level(thinking_budget))
+                if uses_levels
+                else types.ThinkingConfig(thinking_budget=thinking_budget)
             )
 
         max_retries = max(0, self.settings.llm_max_retries)
@@ -432,6 +457,12 @@ class LLMGateway:
                 if not _is_transient_error(exc):
                     if is_probe:
                         self._release_probe_on_non_transient(bucket)
+                    if _is_missing_model_error(exc):
+                        logger.error("Gemini model %s is not available: %s", target_model, exc)
+                        raise UpstreamUnavailableError(
+                            "The AI model this site uses isn't available right now. "
+                            "Please try again later."
+                        ) from exc
                     raise
                 self._record_transient_failure(bucket, is_probe=is_probe)
                 is_probe = False
