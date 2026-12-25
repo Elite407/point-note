@@ -56,9 +56,9 @@ class Settings(BaseSettings):
     max_image_pixels: int = 40_000_000
 
     # Plan credit quotas
-    free_daily_credits: int = 15
-    free_weekly_credits: int = 60
-    free_session_credits: int = 18
+    free_daily_credits: int = 100
+    free_weekly_credits: int = 400
+    free_session_credits: int = 100
     free_max_pages: int = 5
 
     pro_daily_credits: int = 120

@@ -18,7 +18,7 @@ export default function PrivacyPage() {
 
       <h2>Who else handles it</h2>
       <ul>
-        <li>Google Gemini receives your pages and questions to read and explain them. If you use your own key, that happens under your own agreement with Google.</li>
+        <li>Google Gemini receives your pages and questions to read and explain them. When they are sent on Google’s free tier, Google may use them to improve its products, so don’t upload anything private or confidential. If you use your own key, that happens under your own agreement with Google.</li>
         <li>Vercel hosts this site, and Neon hosts its database.</li>
         <li>Google also handles sign-in if you choose “Sign in with Google”.</li>
       </ul>
