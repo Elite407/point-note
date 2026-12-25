@@ -106,6 +106,10 @@ async function requestJson(url, options = {}) {
     ? await response.json()
     : await response.text();
 
+  if (response.ok && contentType.includes('text/html')) {
+    throw new ApiError('The PointNote server is not reachable right now.', { status: 503 });
+  }
+
   if (!response.ok) {
     const detail = payload && typeof payload === 'object' ? (payload.detail ?? payload) : payload;
     throw new ApiError(formatDetailMessage(detail, response.status), {
@@ -120,6 +124,10 @@ async function requestJson(url, options = {}) {
 
 export function fetchHealth({ signal } = {}) {
   return requestJson('/health', { signal });
+}
+
+export function fetchConfig({ signal } = {}) {
+  return requestJson('/api/config', { signal });
 }
 
 export async function ensureAuthSession({ signal } = {}) {

@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Figtree Variable", sans-serif;
+  --font-hand: "Kalam", "Segoe Print", cursive;
+  --color-ink: #18213f;
+  --color-ink-soft: #4a5478;
+  --color-sheet: #f3f6fc;
+  --color-rule: #d5deef;
+  --color-pen: #2f49d1;
+  --color-pen-dark: #2438a6;
+  --color-marker: #ffe14d;
+  --color-redpen: #c8321f;
+}
+
 @layer base {
   html,
   body,
@@ -55,4 +69,38 @@
   .spotlight-highlight-pulse {
     animation: none;
   }
+}
+
+/* Public site */
+.graph-paper {
+  background-color: var(--color-sheet);
+  background-image:
+    linear-gradient(var(--color-rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-rule) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.marker {
+  background: linear-gradient(transparent 58%, var(--color-marker) 58%, var(--color-marker) 92%, transparent 92%);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.site-prose h2 {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-top: 2.25rem;
+}
+
+.site-prose p,
+.site-prose li {
+  margin-top: 0.75rem;
+  line-height: 1.7;
+  color: var(--color-ink-soft);
+}
+
+.site-prose ul {
+  list-style: disc;
+  padding-left: 1.25rem;
 }

@@ -10,7 +10,7 @@ const PRIMARY_RADIUS_PX = 8;
 const DEP_RADIUS_PX = 8;
 
 function getPillPlacement(ymin, xmin, insideOffsetClass, outsideOffsetClass) {
-  const nearTop = ymin < 95;
+  const nearTop = ymin < 45;
   const nearRight = xmin > 680;
   const origin = `${nearTop ? 'top' : 'bottom'} ${nearRight ? 'right' : 'left'}`;
   const horizontal = nearRight ? (nearTop ? 'right-1' : 'right-0') : nearTop ? 'left-1' : 'left-0';
