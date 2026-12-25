@@ -71,7 +71,7 @@ export default function MathText({ text, className = '' }) {
           return (
             <span
               key={`math-i-${idx}`}
-              className="inline-block max-w-full align-baseline overflow-x-auto"
+              className="math-inline"
               dangerouslySetInnerHTML={{ __html: html }}
             />
           );

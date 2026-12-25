@@ -1,4 +1,5 @@
-import { BookOpen, ChevronDown, Gauge, Plus, Settings, ShieldCheck } from 'lucide-react';
+import { ChevronDown, Gauge, Plus, Settings, ShieldCheck } from 'lucide-react';
+import Logo from './site/Logo.jsx';
 
 function formatWindow(win) {
   if (!win || win.remaining == null || win.limit == null) {
@@ -51,14 +52,7 @@ export default function TopBar({
   return (
     <header className="h-14 shrink-0 border-b border-slate-200 bg-white px-4 flex items-center justify-between gap-4">
       <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="h-8 w-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs">
-            <BookOpen className="h-4 w-4" />
-          </div>
-          <span className="font-semibold tracking-tight text-slate-900 hidden sm:inline">
-            PointNote
-          </span>
-        </div>
+        <Logo compact />
 
         <span className="text-slate-300 hidden sm:inline">/</span>
 

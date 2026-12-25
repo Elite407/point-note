@@ -59,6 +59,7 @@ export default function WalkthroughPanel({
   quickRecallEnabled = false,
   revealedSpotIndices = [],
   shortcutsDisabled = false,
+  lockedHint = 'Add your own Gemini key in Settings to use this',
   onSelectTone,
   onSelectLanguage,
   onToggleQuickRecall,
@@ -152,7 +153,7 @@ export default function WalkthroughPanel({
                   type="button"
                   disabled={!allowed}
                   aria-pressed={active}
-                  title={allowed ? tone.hint : `${tone.label} unlocks in Sprint 2 / Pro / BYOK`}
+                  title={allowed ? tone.hint : lockedHint}
                   onClick={() => onSelectTone?.(tone.id)}
                   className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors ${
                     active
@@ -190,7 +191,7 @@ export default function WalkthroughPanel({
                   title={
                     allowed
                       ? `Explain in ${lang.label}`
-                      : `${lang.label} unlocks in Sprint 2 / Pro / BYOK`
+                      : lockedHint
                   }
                   onClick={() => onSelectLanguage?.(lang.id)}
                   className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
