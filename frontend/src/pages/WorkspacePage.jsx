@@ -35,6 +35,7 @@ import QuotaAndKeyModal from '../components/QuotaAndKeyModal.jsx';
 import TopBar from '../components/TopBar.jsx';
 import UploadDropzone from '../components/UploadDropzone.jsx';
 import WalkthroughPanel from '../components/WalkthroughPanel.jsx';
+import { useSite } from '../context/siteContext.js';
 import usePageMeta from '../hooks/usePageMeta.js';
 import { formatCrossPageLabel, getDependencyPageNumbers } from '../utils/spotlight.js';
 
@@ -51,6 +52,7 @@ export default function WorkspacePage() {
   const { sessionId: urlSessionId = '' } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { config, user, loadUser } = useSite();
   const [sessions, setSessions] = useState([]);
   const [activeSession, setActiveSession] = useState(null);
   const [activePageNumber, setActivePageNumber] = useState(1);
@@ -165,8 +167,12 @@ export default function WorkspacePage() {
   }, []);
 
   useEffect(() => {
+    loadUser().catch(() => {
+      // The header keeps its signed-out links; uploads report their own errors.
+    });
     if (!urlSessionId) loadWorkspaceData(null);
     return () => {
+      openSessionIdRef.current = '';
       loadAbortRef.current?.abort();
       selectAbortRef.current?.abort();
       traceAbortRef.current?.abort();
@@ -513,6 +519,8 @@ export default function WorkspacePage() {
         sessions={sessions}
         activeSession={activeSession}
         onSelectSession={(id) => id && navigate(`/app/${id}`)}
+        accountsAvailable={config.accounts_available}
+        signedIn={Boolean(user && !user.is_guest)}
         quota={quota}
         quotaLoading={quotaLoading}
         hasLocalByok={Boolean(getSessionByokKey())}

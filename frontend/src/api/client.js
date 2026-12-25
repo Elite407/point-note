@@ -130,6 +130,45 @@ export function fetchConfig({ signal } = {}) {
   return requestJson('/api/config', { signal });
 }
 
+function sendJson(url, method, body) {
+  return requestJson(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export function fetchMe({ signal } = {}) {
+  return requestJson('/api/auth/me', { signal });
+}
+
+export function signUp({ email, password, displayName = '' }) {
+  return sendJson('/api/auth/signup', 'POST', { email, password, display_name: displayName });
+}
+
+export function logIn({ email, password }) {
+  return sendJson('/api/auth/login', 'POST', { email, password });
+}
+
+export function logInWithGoogle(credential) {
+  return sendJson('/api/auth/google', 'POST', { credential });
+}
+
+export function logOut() {
+  return requestJson('/api/auth/logout', { method: 'POST' });
+}
+
+export function changePassword({ currentPassword, newPassword }) {
+  return sendJson('/api/auth/password', 'POST', {
+    current_password: currentPassword,
+    new_password: newPassword,
+  });
+}
+
+export function deleteAccount({ confirmEmail, password }) {
+  return sendJson('/api/auth/delete-account', 'POST', { confirm_email: confirmEmail, password });
+}
+
 export async function ensureAuthSession({ signal } = {}) {
   try {
     return await requestJson('/api/auth/session', { method: 'POST', signal });
@@ -162,6 +201,14 @@ export function listSessions({ signal } = {}) {
 
 export function getSession(sessionId, { signal } = {}) {
   return requestJson(`/api/sessions/${encodeURIComponent(sessionId)}`, { signal });
+}
+
+export function renameSession(sessionId, title) {
+  return sendJson(`/api/sessions/${encodeURIComponent(sessionId)}`, 'PATCH', { title });
+}
+
+export function deleteSession(sessionId) {
+  return requestJson(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
 }
 
 export function getSessionTrace(sessionId, { signal } = {}) {
