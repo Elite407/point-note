@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.167.0,<1.0.0",
-    "uvicorn[standard]>=0.55.0,<1.0.0",
+    "uvicorn>=0.55.0,<1.0.0",
     "python-multipart>=0.0.12,<1.0.0",
     "pydantic>=2.9.0,<3.0.0",
     "pydantic-settings>=2.16.4,<3.0.0",
@@ -22,6 +22,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Kept out of the main list: Vercel serves the app itself and caps the bundle at 500 MB.
+server = [
+    "uvicorn[standard]>=0.55.0,<1.0.0",
+]
 dev = [
     "pytest>=8.3.0",
     "ruff>=0.17.8",
